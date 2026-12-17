@@ -41,11 +41,9 @@ struct InkCanvasView: UIViewRepresentable {
         // 建立该页撤销基线：加载的笔迹作为起点，不进入撤销栈；历史按 pageID 隔离。
         self.bridge.attach(canvas, pageID: self.pageID, initial: initial)
         canvas.isUserInteractionEnabled = !self.lassoActive
-        // 双指滑动翻页：minimumTouchesRequired=2 让单指完全留给手写。
+        // 双指滑动翻页：通过 delegate 的 shouldBegin 判定触点数，单指完全留给手写。
         let pan = UIPanGestureRecognizer(target: context.coordinator,
                                          action: #selector(Coordinator.handleTwoFingerPan(_:)))
-        pan.minimumTouchesRequired = 2
-        pan.maximumTouchesRequired = 2
         pan.delegate = context.coordinator
         canvas.addGestureRecognizer(pan)
         context.coordinator.onPageSwipe = self.onPageSwipe
@@ -102,6 +100,12 @@ struct InkCanvasView: UIViewRepresentable {
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                                shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
             true
+        }
+
+        /// 仅双指触点才启动翻页手势；单指交给 PencilKit 手写。
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard gestureRecognizer is UIPanGestureRecognizer else { return true }
+            return gestureRecognizer.numberOfTouches >= 2
         }
 
         /// 双指水平滑动翻页：阈值与方向判定与旧逻辑一致。

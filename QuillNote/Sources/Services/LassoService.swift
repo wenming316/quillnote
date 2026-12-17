@@ -48,10 +48,17 @@ enum LassoService {
             guard indices.contains(index) else { return stroke }
             // 组合：先应用 stroke 自身 transform（点到画布），再应用本次变换。
             let combined = stroke.transform.concatenating(transform)
+            // PKStrokePoint.location 只读：用初始化器重建点，保留其余笔触属性，仅替换坐标。
             let bakedPoints: [PKStrokePoint] = stroke.path.map { point in
-                var p = point
-                p.location = point.location.applying(combined)
-                return p
+                PKStrokePoint(
+                    location: point.location.applying(combined),
+                    timeOffset: point.timeOffset,
+                    size: point.size,
+                    opacity: point.opacity,
+                    force: point.force,
+                    azimuth: point.azimuth,
+                    altitude: point.altitude
+                )
             }
             guard !bakedPoints.isEmpty else { return stroke }
             let bakedPath = PKStrokePath(controlPoints: bakedPoints,
