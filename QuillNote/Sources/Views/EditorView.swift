@@ -295,14 +295,20 @@ struct EditorView: View {
 
     @ViewBuilder
     private func editorContent(notebook nb: Notebook, page: Page) -> some View {
+        // 在视图构建期（安全时机）把依赖解析为局部快照，供画布回调捕获。
+        // 关键：这些回调会在 dismantleUIView（视图销毁期）触发，闭包绝不能捕获 self，
+        // 否则会经 self.inkStore 访问 @EnvironmentObject、经 self.thumbCache 写 @Published，
+        // 与 SwiftUI 销毁 AttributeGraph 时产生独占访问冲突而闪退。
+        let ink = self.inkStore
+        let cache = self.thumbCache
         HStack(spacing: 0) {
             // 左侧缩略栏：可隐藏，点按跳页，长按切换书签。
             if self.showThumbnails {
                 ThumbnailSidebar(
                     notebook: nb,
                     currentIndex: self.$currentPageIndex,
-                    cache: self.thumbCache,
-                    inkStore: self.inkStore,
+                    cache: cache,
+                    inkStore: ink,
                     documentStore: self.documentStore,
                     textStore: self.textStore,
                     onSelect: { idx in self.goPage(idx) },
@@ -328,14 +334,18 @@ struct EditorView: View {
                         pageID: page.id,
                         config: self.config,
                         bridge: self.bridge,
+                        // 纯文件 IO 闭包：只捕获局部 ink 快照，绝不捕获 self。
+                        // 该闭包会在视图销毁（返回/换页）时由 dismantleUIView 调用。
                         onSave: { drawing, pageID, size in
-                            self.inkStore.save(drawing, pageID: pageID)
-                            self.inkStore.saveCanvasSize(size, pageID: pageID)
-                            // 笔迹变化后让该页缩略图缓存失效，下次显示时重生成。
-                            self.thumbCache.invalidate(pageID: pageID)
+                            ink.save(drawing, pageID: pageID)
+                            ink.saveCanvasSize(size, pageID: pageID)
                         },
                         load: { pageID in
-                            self.inkStore.load(pageID: pageID)
+                            ink.load(pageID: pageID)
+                        },
+                        // 缩略图失效只在编辑期（笔画变化）触发，销毁期绝不执行。
+                        onInkChanged: { pageID in
+                            cache.invalidate(pageID: pageID)
                         },
                         lassoActive: self.lassoActive,
                         onPageSwipe: { delta in

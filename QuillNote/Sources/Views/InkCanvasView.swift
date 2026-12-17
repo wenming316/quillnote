@@ -14,6 +14,10 @@ struct InkCanvasView: UIViewRepresentable {
     let onSave: (PKDrawing, UUID, CGSize) -> Void
     /// 加载当前页笔迹。
     let load: (UUID) -> PKDrawing
+    /// 仅编辑期（笔画发生变化）回调：用于让缩略图缓存失效。
+    /// 关键约束：销毁期（dismantleUIView）绝不调用它，避免在 SwiftUI 销毁视图图时
+    /// 写 @Published 触发 AttributeGraph 独占访问冲突而闪退。
+    var onInkChanged: ((UUID) -> Void)? = nil
     /// 套索模式开启时禁用画布绘制（由上层覆盖套索手势层）。
     var lassoActive: Bool = false
     /// 双指左右滑动翻页回调：+1 下一页、-1 上一页。单指留给 PencilKit 手写。
@@ -58,6 +62,7 @@ struct InkCanvasView: UIViewRepresentable {
         pan.delegate = context.coordinator
         canvas.addGestureRecognizer(pan)
         context.coordinator.onPageSwipe = self.onPageSwipe
+        context.coordinator.onInkChanged = self.onInkChanged
         return canvas
     }
 
@@ -77,6 +82,7 @@ struct InkCanvasView: UIViewRepresentable {
             canvas.setZoomScale(1.0, animated: true)
         }
         context.coordinator.onPageSwipe = self.onPageSwipe
+        context.coordinator.onInkChanged = self.onInkChanged
     }
 
     /// 视图销毁（退出编辑器 / 换页）时强制保存最终笔迹 —— 防丢失核心。
@@ -89,8 +95,12 @@ struct InkCanvasView: UIViewRepresentable {
     }
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(pageID: self.pageID, bridge: self.bridge,
-                    save: { drawing, size in self.onSave(drawing, self.pageID, size) })
+        // 只捕获局部值：不捕获 self（InkCanvasView），否则会经 self 的其它闭包属性
+        // 间接持有 EditorView，在销毁期形成潜在的 @Published 访问链。
+        let pageID = self.pageID
+        let onSave = self.onSave
+        return Coordinator(pageID: pageID, bridge: self.bridge,
+                           save: { drawing, size in onSave(drawing, pageID, size) })
     }
 
     final class Coordinator: NSObject, PKCanvasViewDelegate, UIGestureRecognizerDelegate {
@@ -99,6 +109,7 @@ struct InkCanvasView: UIViewRepresentable {
         let save: (PKDrawing, CGSize) -> Void
         var lastConfig: PenConfig?
         var onPageSwipe: ((Int) -> Void)?
+        var onInkChanged: ((UUID) -> Void)?
         var lastResetToken: Int = 0
 
         init(pageID: UUID, bridge: CanvasBridge, save: @escaping (PKDrawing, CGSize) -> Void) {
@@ -108,9 +119,20 @@ struct InkCanvasView: UIViewRepresentable {
         }
 
         /// 每次笔画变化：立即保存（防丢失）+ 记入撤销栈。
+        /// 缩略图失效只在这里（编辑期）触发，销毁期绝不触碰 @Published。
         func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
             self.save(canvasView.drawing, canvasView.bounds.size)
             self.bridge.recordChange(canvasView.drawing)
+            self.onInkChanged?(self.pageID)
+        }
+
+        // MARK: - 缩放
+        // PKCanvasView 是 UIScrollView 子类，但其内部接管了 viewForZooming(in:)，
+        // 一旦我们把 delegate 换成自己的 Coordinator，就覆盖了内部实现，导致
+        // 捏合缩放失效。这里显式返回承载笔迹的内部 subview，恢复原生 zoom。
+        // 注意：PKCanvasView 内部绘图 view 就是它的第一个 subview（系统私有类）。
+        func viewForZooming(in scrollView: UIScrollView) -> UIView? {
+            scrollView.subviews.first
         }
 
         /// 允许双指翻页手势与 PencilKit 自身手势共存。
