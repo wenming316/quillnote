@@ -1,5 +1,6 @@
 import SwiftUI
 import PencilKit
+import UIKit
 
 /// 图案库 + 手写签名库：选中的图案/签名以 PKDrawing 回调给调用方插入当前页。
 struct StickerLibraryView: View {
@@ -78,14 +79,10 @@ struct StickerLibraryView: View {
                             ZStack {
                                 RoundedRectangle(cornerRadius: 10)
                                     .fill(Color.secondary.opacity(0.08))
-                                if let img = StickerStore.thumbnail(
-                                    StickerStore.presetDrawing(shape), max: 96
-                                ) {
-                                    Image(uiImage: img)
-                                        .resizable()
-                                        .scaledToFit()
-                                        .padding(8)
-                                }
+                                // 纯 SwiftUI 路径预览：避免打开库时对程序化 stroke 做
+                                // PKDrawing.image 渲染而触发 PencilKit 内部崩溃。
+                                PresetShapePreview(shape: shape)
+                                    .padding(10)
                             }
                             .frame(height: 84)
                             Text(shape.name)
@@ -153,6 +150,27 @@ struct StickerLibraryView: View {
             }
         }
         .listStyle(.insetGrouped)
+    }
+}
+
+/// 预设图案的纯 SwiftUI 预览：直接按 UIBezierPath 描绘，不经过 PencilKit 渲染，
+/// 规避程序化构造的 PKStroke 在 drawing.image 渲染时崩溃（打开图案库即闪退的根因）。
+private struct PresetShapePreview: View {
+    let shape: StickerStore.PresetShape
+
+    var body: some View {
+        GeometryReader { geo in
+            let side = min(geo.size.width, geo.size.height)
+            let rect = CGRect(x: (geo.size.width - side) / 2,
+                              y: (geo.size.height - side) / 2,
+                              width: side, height: side)
+            ZStack {
+                ForEach(Array(shape.paths(in: rect).enumerated()), id: \.offset) { _, bezier in
+                    Path(bezier.cgPath)
+                        .stroke(Color(red: 0.86, green: 0.25, blue: 0.23), lineWidth: 2.5)
+                }
+            }
+        }
     }
 }
 
