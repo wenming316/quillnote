@@ -167,20 +167,19 @@ struct StickerLibraryView: View {
         .onChange(of: photoItem) { newItem in
             guard let newItem else { return }
             Task {
-                defer { await MainActor.run { photoItem = nil } }
-                guard let data = try? await newItem.loadTransferable(type: Data.self),
-                      let image = UIImage(data: data),
-                      let drawing = StickerStore.signatureDrawing(from: image) else {
-                    await MainActor.run {
+                let data = try? await newItem.loadTransferable(type: Data.self)
+                let image = data.flatMap { UIImage(data: $0) }
+                let drawing = image.flatMap { StickerStore.signatureDrawing(from: $0) }
+                await MainActor.run {
+                    if let drawing {
+                        let name = String(format: String(localized: "图片签名 %d"),
+                                          store.signatures.count + 1)
+                        let sig = store.createSignature(name: name, drawing: drawing)
+                        notice = String(format: String(localized: "已导入签名「%@」"), sig.name)
+                    } else {
                         notice = String(localized: "图片无法识别为签名，请换用背景干净的图片")
                     }
-                    return
-                }
-                await MainActor.run {
-                    let name = String(format: String(localized: "图片签名 %d"),
-                                      store.signatures.count + 1)
-                    let sig = store.createSignature(name: name, drawing: drawing)
-                    notice = String(format: String(localized: "已导入签名「%@」"), sig.name)
+                    photoItem = nil
                 }
             }
         }
