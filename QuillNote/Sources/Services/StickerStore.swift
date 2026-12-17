@@ -312,8 +312,8 @@ final class StickerStore: ObservableObject {
             let c = ctx.cgContext
             c.scaleBy(x: scale, y: scale)
             c.translateBy(x: -minX + pad, y: -minY + pad)
-            c.lineCap = CGLineCap.round
-            c.lineJoin = CGLineJoin.round
+            c.setLineCap(.round)
+            c.setLineJoin(.round)
             for stroke in strokes {
                 let pts = stroke.path.map { $0.location.applying(stroke.transform) }
                 guard !pts.isEmpty else { continue }
