@@ -258,26 +258,52 @@ final class EpubImporter {
 
         try DocxZipReader.unzipAll(in: epubURL, to: root)
 
-        guard let cdata = try? Data(contentsOf: root.appendingPathComponent("META-INF/container.xml")),
-              let opfRel = EpubXMLParser.firstAttribute("full-path", in: cdata, element: "rootfile"),
-              !opfRel.isEmpty else {
+        // 1) 定位 OPF：优先 container.xml 的 full-path，失败则全包搜索任意 .opf。
+        var opfURL: URL?
+        if let cdata = try? Data(contentsOf: root.appendingPathComponent("META-INF/container.xml")),
+           let rel = EpubXMLParser.firstAttribute("full-path", in: cdata, element: "rootfile"),
+           !rel.isEmpty {
+            let cleaned = rel.removingPercentEncoding ?? rel
+            let candidate = root.appendingPathComponent(cleaned)
+            if fm.fileExists(atPath: candidate.path) { opfURL = candidate }
+        }
+        if opfURL == nil {
+            opfURL = Self.findFiles(in: root, exts: ["opf"]).first
+        }
+        guard let resolvedOPF = opfURL, let opfData = try? Data(contentsOf: resolvedOPF) else {
             throw EpubError.noOPF
         }
-        let opfURL = root.appendingPathComponent(opfRel)
-        guard let opfData = try? Data(contentsOf: opfURL) else { throw EpubError.noOPF }
 
+        // 2) 解析 manifest/spine，按多策略发现章节文件。
         let (manifest, spine) = EpubXMLParser.parseOPF(opfData)
-        guard !spine.isEmpty else { throw EpubError.noSpine }
-        let opfDir = opfURL.deletingLastPathComponent()
+        let opfDir = resolvedOPF.deletingLastPathComponent()
         var chapters: [URL] = []
+
+        // 策略 A：严格按 spine 阅读顺序。
         for idref in spine {
             guard let href = manifest[idref] else { continue }
-            let cleaned = (href.removingPercentEncoding ?? href)
-            let url = opfDir.appendingPathComponent(cleaned)
-            if fm.fileExists(atPath: url.path) { chapters.append(url) }
+            if let url = Self.resolveChapter(href, base: opfDir), fm.fileExists(atPath: url.path) {
+                chapters.append(url)
+            }
+        }
+        // 策略 B：spine 对不上时，用 manifest 里所有 xhtml/html 兜底（按文件名排序）。
+        if chapters.isEmpty {
+            for href in manifest.values {
+                if let url = Self.resolveChapter(href, base: opfDir), fm.fileExists(atPath: url.path) {
+                    chapters.append(url)
+                }
+            }
+            chapters = Self.dedup(chapters).sorted { $0.lastPathComponent < $1.lastPathComponent }
+        }
+        // 策略 C：连 manifest 都解析不出，全包搜索 xhtml/html/htm（排除 META-INF）。
+        if chapters.isEmpty {
+            chapters = Self.findFiles(in: root, exts: ["xhtml", "html", "htm"])
+                .filter { !$0.path.contains("/META-INF/") }
+                .sorted { $0.lastPathComponent < $1.lastPathComponent }
         }
         guard !chapters.isEmpty else { throw EpubError.noSpine }
 
+        // 3) 逐章渲染 PDF 并合并。
         let merged = PDFDocument()
         for chapter in chapters {
             guard let data = await renderChapter(chapter, root: root),
@@ -293,14 +319,42 @@ final class EpubImporter {
         return outURL
     }
 
+    /// 解析章节 href：去 fragment、URL 解码、处理相对子目录；忽略纯锚点与外部链接。
+    private static func resolveChapter(_ href: String, base: URL) -> URL? {
+        var h = href
+        if let frag = h.range(of: "#") { h = String(h[..<frag.lowerBound]) }
+        if h.isEmpty { return nil }
+        if h.hasPrefix("http://") || h.hasPrefix("https://") || h.hasPrefix("mailto:") { return nil }
+        let cleaned = h.removingPercentEncoding ?? h
+        return base.appendingPathComponent(cleaned)
+    }
+
+    /// 递归查找指定扩展名的文件。
+    private static func findFiles(in dir: URL, exts: [String]) -> [URL] {
+        var result: [URL] = []
+        let fm = FileManager.default
+        guard let enumerator = fm.enumerator(at: dir, includingPropertiesForKeys: nil) else { return result }
+        for case let url as URL in enumerator {
+            if exts.contains(url.pathExtension.lowercased()) { result.append(url) }
+        }
+        return result
+    }
+
+    private static func dedup(_ urls: [URL]) -> [URL] {
+        var seen = Set<String>()
+        return urls.filter { seen.insert($0.path).inserted }
+    }
+
     /// 渲染单章为 A4 分页 PDF data。
+    /// 关键：用 WKWebView 官方 pdf(configuration:)（iOS 15+）而非 UIPrintPageRenderer——
+    /// 后者对离屏 webview 常绘出空白页；前者由 WebKit 内部完成合成与分页，稳定出图。
     private func renderChapter(_ url: URL, root: URL) async -> Data? {
         let config = WKWebViewConfiguration()
         // 注入基础样式：图片不溢出、正文可读，尽量保留原书 CSS。
         let css = """
         document.addEventListener("DOMContentLoaded", function () {
           var s = document.createElement('style');
-          s.innerHTML = 'html,body{margin:0;padding:6px 14px;}img{max-width:100%;height:auto;}body{font-family:-apple-system,"PingFang SC","Helvetica Neue",sans-serif;-webkit-text-size-adjust:100%;line-height:1.6;}';
+          s.innerHTML = 'html,body{margin:0;padding:10px 16px;}img{max-width:100%;height:auto;}body{font-family:-apple-system,"PingFang SC","Helvetica Neue",sans-serif;-webkit-text-size-adjust:100%;line-height:1.6;font-size:15px;}';
           if (document.head) document.head.appendChild(s);
         });
         """
@@ -309,28 +363,31 @@ final class EpubImporter {
         )
         let web = WKWebView(frame: CGRect(x: 0, y: 0, width: pageWidth, height: pageHeight),
                             configuration: config)
+        web.isHidden = false
+        web.alpha = 0.01  // 挂在可见 window 上但几乎不可见；pdf() 渲染内容不受 alpha 影响。
+        web.isUserInteractionEnabled = false
+
+        // 把离屏 webview 挂到当前可见 window，保证 WebKit 完成渲染合成（否则 pdf 可能空白）。
+        let keyWindow = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }
+            .first { $0.isKeyWindow }
+        keyWindow?.addSubview(web)
+        defer { web.removeFromSuperview() }
+
         // 每章独立加载器：didFinish / 超时只作用于本页 continuation，互不干扰。
         let loader = EpubPageLoader()
-        web.navigationDelegate = loader
         await loader.load(web, url: url, root: root)
-        web.layoutIfNeeded()
 
-        let formatter = web.viewPrintFormatter()
-        formatter.perPageContentInsets = UIEdgeInsets(top: 24, left: 20, bottom: 24, right: 20)
-        let renderer = UIPrintPageRenderer()
-        renderer.addPrintFormatter(formatter, startingAtPageAt: 0)
+        // didFinish 后再等一个渲染周期，降低偶发空白概率。
+        try? await Task.sleep(nanoseconds: 200_000_000)
 
-        let pdf = NSMutableData()
-        let paper = CGRect(x: 0, y: 0, width: pageWidth, height: pageHeight)
-        UIGraphicsBeginPDFContextToData(pdf, paper, nil)
-        let count = max(1, renderer.numberOfPages)
-        for i in 0..<count {
-            UIGraphicsBeginPDFPage()
-            // UIKit: drawPage(at:in:) 的 in 参数是页面 CGRect，绘制目标为当前 PDF graphics context。
-            renderer.drawPage(at: i, in: paper)
+        // 不设 rect：默认捕获整个可滚动内容，WebKit 按 webview 宽度（A4 宽）自动分页。
+        do {
+            return try await web.pdf(configuration: WKPDFConfiguration())
+        } catch {
+            return nil
         }
-        UIGraphicsEndPDFContext()
-        return pdf as Data
     }
 
 }
