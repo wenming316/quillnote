@@ -10,9 +10,8 @@ final class CanvasBridge: ObservableObject {
     weak var canvas: PKCanvasView?
 
     func attach(_ canvas: PKCanvasView) {
-        if canvas.undoManager == nil {
-            canvas.undoManager = UndoManager()
-        }
+        // PKCanvasView 的 undoManager 是只读的，由 PencilKit 内部提供；
+        // 用户笔画会自动注册进去（与系统工具面板撤销按钮同源），无需也不能手动创建。
         self.canvas = canvas
         self.refresh()
     }
