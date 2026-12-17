@@ -58,6 +58,51 @@ struct DocxZipReader {
         throw DocxZipError.notFound
     }
 
+    /// 把整个 zip（epub/docx）解包到目标目录，保留内部路径结构。
+    /// 复用与 read 相同的 local header 解析与 inflate 逻辑，支持 store(0)/deflate(8)。
+    static func unzipAll(in zipURL: URL, to destDir: URL) throws {
+        let data = try Data(contentsOf: zipURL)
+        let bytes = [UInt8](data)
+        let fm = FileManager.default
+        try fm.createDirectory(at: destDir, withIntermediateDirectories: true)
+        var i = 0
+        while i + 30 <= bytes.count {
+            guard read32(bytes, i) == 0x04034b50 else { i += 1; continue }
+            let method = Int(read16(bytes, i + 8))
+            let flags = Int(read16(bytes, i + 6))
+            var compSize = Int(read32(bytes, i + 18))
+            let nameLen = Int(read16(bytes, i + 26))
+            let extraLen = Int(read16(bytes, i + 28))
+            let nameStart = i + 30
+            guard nameStart + nameLen + extraLen <= bytes.count else { throw DocxZipError.badZip }
+            let name = String(decoding: bytes[nameStart..<(nameStart + nameLen)], as: UTF8.self)
+            let dataStart = nameStart + nameLen + extraLen
+            if flags & 0x08 != 0 || compSize == 0 {
+                if let central = findInCentralDirectory(name, in: bytes) { compSize = central }
+            }
+            guard dataStart + compSize <= bytes.count else { throw DocxZipError.badZip }
+
+            if !name.isEmpty && !name.hasSuffix("/") {
+                // 防目录穿越：去掉任何 .. 路径段。
+                let safe = name.split(separator: "/").filter { $0 != ".." && $0 != "." }.joined(separator: "/")
+                if !safe.isEmpty {
+                    let outURL = destDir.appendingPathComponent(safe)
+                    try fm.createDirectory(at: outURL.deletingLastPathComponent(),
+                                           withIntermediateDirectories: true)
+                    let compressed = Array(bytes[dataStart..<(dataStart + compSize)])
+                    let content: Data
+                    switch method {
+                    case 0: content = Data(compressed)
+                    case 8: content = try inflate(compressed)
+                    default: throw DocxZipError.unsupported(method)
+                    }
+                    try content.write(to: outURL, options: .atomic)
+                }
+            }
+            i = dataStart + compSize
+        }
+    }
+
     private static func findInCentralDirectory(_ entry: String, in bytes: [UInt8]) -> Int? {
         var i = 0
         while i + 46 <= bytes.count {

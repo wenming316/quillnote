@@ -1,6 +1,7 @@
 import Foundation
 import UIKit
 import PDFKit
+import WebKit
 
 /// 文档素材管理：导入 PDF/docx/txt 生成可批注文档页，插入图片页，渲染页面背景。
 /// 素材统一放在笔记本目录的 assets/ 子目录；批注仍按 page.id 独立存 .pencil（见 InkStore），
@@ -162,5 +163,216 @@ final class DocumentStore {
         let dest = uniqueAssetURL(ext: ext)
         try data.write(to: dest, options: .atomic)
         return dest
+    }
+
+    // MARK: - EPUB 导入
+
+    /// 导入 epub：经 WebKit 高保真渲染并分页合成 PDF，再走标准 PDF 页管线。
+    @MainActor
+    func importEpub(url: URL) async throws -> [Page] {
+        let didAccess = url.startAccessingSecurityScopedResource()
+        defer { if didAccess { url.stopAccessingSecurityScopedResource() } }
+        let pdfURL = try await EpubImporter.convert(epubURL: url)
+        let stored = try moveToAssets(pdfURL, ext: "pdf")
+        return try pages(forPDF: stored)
+    }
+}
+
+// MARK: - EPUB 解析与渲染（纯原生，零第三方依赖，iOS 16.6 兼容）
+
+enum EpubError: LocalizedError {
+    case badEpub
+    case noOPF
+    case noSpine
+    case renderFailed
+
+    var errorDescription: String? {
+        switch self {
+        case .badEpub: return String(localized: "epub 文件无法读取")
+        case .noOPF: return String(localized: "epub 缺少内容清单，无法解析章节")
+        case .noSpine: return String(localized: "epub 没有可阅读的章节")
+        case .renderFailed: return String(localized: "epub 页面渲染失败")
+        }
+    }
+}
+
+/// 轻量 XML 解析：从 container.xml 取 OPF 路径；从 OPF 取 manifest(id→href) 与 spine(阅读顺序)。
+final class EpubXMLParser: NSObject, XMLParserDelegate {
+    private var manifest: [String: String] = [:]
+    private var spine: [String] = []
+    private var targetAttr: String?
+    private var targetElement: String?
+    private var firstValue: String?
+
+    static func firstAttribute(_ attr: String, in data: Data, element: String) -> String? {
+        let p = EpubXMLParser()
+        p.targetAttr = attr
+        p.targetElement = element
+        let parser = XMLParser(data: data)
+        parser.delegate = p
+        parser.parse()
+        return p.firstValue
+    }
+
+    static func parseOPF(_ data: Data) -> (manifest: [String: String], spine: [String]) {
+        let p = EpubXMLParser()
+        let parser = XMLParser(data: data)
+        parser.delegate = p
+        parser.parse()
+        return (p.manifest, p.spine)
+    }
+
+    func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?,
+                qualifiedName qName: String?, attributes attributeDict: [String: String] = [:]) {
+        let local = (elementName.components(separatedBy: ":").last) ?? elementName
+        if let te = targetElement, local == te, let ta = targetAttr,
+           let v = attributeDict[ta], firstValue == nil {
+            firstValue = v
+        }
+        if local == "item", let id = attributeDict["id"], let href = attributeDict["href"] {
+            manifest[id] = href
+        } else if local == "itemref", let idref = attributeDict["idref"] {
+            if attributeDict["linear"] != "no" { spine.append(idref) }
+        }
+    }
+}
+
+/// EPUB → 分页 PDF 转换器。
+/// 解包 zip → 解析 container.xml/opf → 按 spine 顺序用 WebKit 渲染每章 →
+/// 系统 UIPrintPageRenderer 按 A4 分页合成 PDF。文字/图片/基础样式高保真，
+/// 复杂版式与内嵌字体可能与专用阅读器略有差异（与业界同类方案一致）。
+@MainActor
+final class EpubImporter {
+    private let pageWidth: CGFloat = 595   // A4 宽（pt）
+    private let pageHeight: CGFloat = 842  // A4 高（pt）
+
+    static func convert(epubURL: URL) async throws -> URL {
+        try await EpubImporter().run(epubURL: epubURL)
+    }
+
+    private func run(epubURL: URL) async throws -> URL {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("epub-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+
+        try DocxZipReader.unzipAll(in: epubURL, to: root)
+
+        guard let cdata = try? Data(contentsOf: root.appendingPathComponent("META-INF/container.xml")),
+              let opfRel = EpubXMLParser.firstAttribute("full-path", in: cdata, element: "rootfile"),
+              !opfRel.isEmpty else {
+            throw EpubError.noOPF
+        }
+        let opfURL = root.appendingPathComponent(opfRel)
+        guard let opfData = try? Data(contentsOf: opfURL) else { throw EpubError.noOPF }
+
+        let (manifest, spine) = EpubXMLParser.parseOPF(opfData)
+        guard !spine.isEmpty else { throw EpubError.noSpine }
+        let opfDir = opfURL.deletingLastPathComponent()
+        var chapters: [URL] = []
+        for idref in spine {
+            guard let href = manifest[idref] else { continue }
+            let cleaned = (href.removingPercentEncoding ?? href)
+            let url = opfDir.appendingPathComponent(cleaned)
+            if fm.fileExists(atPath: url.path) { chapters.append(url) }
+        }
+        guard !chapters.isEmpty else { throw EpubError.noSpine }
+
+        let merged = PDFDocument()
+        for chapter in chapters {
+            guard let data = await renderChapter(chapter, root: root),
+                  let doc = PDFDocument(data: data) else { continue }
+            for i in 0..<doc.pageCount {
+                if let p = doc.page(at: i) { merged.insert(p, at: merged.pageCount) }
+            }
+        }
+        guard merged.pageCount > 0 else { throw EpubError.renderFailed }
+
+        let outURL = fm.temporaryDirectory.appendingPathComponent("epub-\(UUID().uuidString).pdf")
+        guard merged.write(to: outURL) else { throw EpubError.renderFailed }
+        return outURL
+    }
+
+    /// 渲染单章为 A4 分页 PDF data。
+    private func renderChapter(_ url: URL, root: URL) async -> Data? {
+        let config = WKWebViewConfiguration()
+        // 注入基础样式：图片不溢出、正文可读，尽量保留原书 CSS。
+        let css = """
+        document.addEventListener("DOMContentLoaded", function () {
+          var s = document.createElement('style');
+          s.innerHTML = 'html,body{margin:0;padding:6px 14px;}img{max-width:100%;height:auto;}body{font-family:-apple-system,"PingFang SC","Helvetica Neue",sans-serif;-webkit-text-size-adjust:100%;line-height:1.6;}';
+          if (document.head) document.head.appendChild(s);
+        });
+        """
+        config.userContentController.addUserScript(
+            WKUserScript(source: css, injectionTime: .atDocumentEnd, forMainFrameOnly: true)
+        )
+        let web = WKWebView(frame: CGRect(x: 0, y: 0, width: pageWidth, height: pageHeight),
+                            configuration: config)
+        // 每章独立加载器：didFinish / 超时只作用于本页 continuation，互不干扰。
+        let loader = EpubPageLoader()
+        web.navigationDelegate = loader
+        await loader.load(web, url: url, root: root)
+        web.layoutIfNeeded()
+
+        let formatter = web.viewPrintFormatter()
+        formatter.perPageContentInsets = UIEdgeInsets(top: 24, left: 20, bottom: 24, right: 20)
+        let renderer = UIPrintPageRenderer()
+        renderer.addPrintFormatter(formatter, startingAtPageAt: 0)
+
+        let pdf = NSMutableData()
+        let paper = CGRect(x: 0, y: 0, width: pageWidth, height: pageHeight)
+        UIGraphicsBeginPDFContextToData(pdf, paper, nil)
+        let count = max(1, renderer.numberOfPages)
+        for i in 0..<count {
+            UIGraphicsBeginPDFPage()
+            if let ctx = UIGraphicsGetCurrentContext() {
+                renderer.drawPage(at: i, in: ctx)
+            }
+        }
+        UIGraphicsEndPDFContext()
+        return pdf as Data
+    }
+
+}
+
+/// 单页 WKWebView 加载协调器：把 didFinish/didFail 转成一次性 continuation，
+/// 带超时保险与"只 resume 一次"保护，避免多章节之间互相放行。
+private final class EpubPageLoader: NSObject, WKNavigationDelegate {
+    private var continuation: CheckedContinuation<Void, Never>?
+    private var lock = NSLock()
+    private var finished = false
+
+    func load(_ web: WKWebView, url: URL, root: URL) async {
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+            lock.lock(); continuation = c; finished = false; lock.unlock()
+            web.navigationDelegate = self
+            web.loadFileURL(url, allowingReadAccessTo: root)
+            // 超时保险：8 秒内未完成也放行，避免坏章节卡死整本导入。
+            DispatchQueue.global().asyncAfter(deadline: .now() + 8) { [weak self] in
+                self?.complete()
+            }
+        }
+    }
+
+    private func complete() {
+        lock.lock()
+        guard !finished else { lock.unlock(); return }
+        finished = true
+        let c = continuation
+        continuation = nil
+        lock.unlock()
+        c?.resume()
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        // didFinish 可能早于真实绘制，稍等再继续。
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            self?.complete()
+        }
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        complete()
     }
 }

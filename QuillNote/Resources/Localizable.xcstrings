@@ -3071,6 +3071,83 @@
           }
         }
       }
+    },
+    "epub 文件无法读取": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "epub 文件无法读取"
+          }
+        }
+      }
+    },
+    "epub 缺少内容清单，无法解析章节": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "epub 缺少内容清单，无法解析章节"
+          }
+        }
+      }
+    },
+    "epub 没有可阅读的章节": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "epub 没有可阅读的章节"
+          }
+        }
+      }
+    },
+    "epub 页面渲染失败": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "epub 页面渲染失败"
+          }
+        }
+      }
+    },
+    "正在转换 epub，请稍候…": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在转换 epub，请稍候…"
+          }
+        }
+      }
+    },
+    "epub 未生成任何页面": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "epub 未生成任何页面"
+          }
+        }
+      }
+    },
+    "epub 导入失败": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "epub 导入失败"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

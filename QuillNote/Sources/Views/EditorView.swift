@@ -8,7 +8,7 @@ struct EditorView: View {
     @EnvironmentObject var library: LibraryStore
 
     /// 支持的文档扩展名（自行过滤）。
-    static let supportedDocumentExts: [String] = ["pdf", "docx", "doc", "txt"]
+    static let supportedDocumentExts: [String] = ["pdf", "docx", "doc", "txt", "epub"]
     /// 支持的图片扩展名（从「文件」插入图片时的兜底路径）。
     static let supportedImageExts: [String] = ["jpg", "jpeg", "png", "heic", "gif", "tiff", "bmp"]
 
@@ -25,6 +25,7 @@ struct EditorView: View {
     @State private var importMessage: String?
     @State private var shareURL: URL?
     @State private var isExporting = false
+    @State private var isImportingEpub = false
     @StateObject private var bridge = CanvasBridge()
 
     // 套索 / 图案签名库
@@ -631,10 +632,48 @@ struct EditorView: View {
         }
     }
 
+    /// 导入 epub：WebKit 渲染分页后转为标准文档页，耗时较长，显示进度并防重复点击。
+    private func insertEpub(url: URL) {
+        guard !self.isImportingEpub, self.notebook != nil else { return }
+        self.isImportingEpub = true
+        self.importMessage = String(localized: "正在转换 epub，请稍候…")
+        let store = self.documentStore
+        Task {
+            let result: Result<[Page], Error>
+            do {
+                let pages = try await store.importEpub(url: url)
+                result = .success(pages)
+            } catch {
+                result = .failure(error)
+            }
+            await MainActor.run {
+                self.isImportingEpub = false
+                switch result {
+                case .success(let pages):
+                    guard !pages.isEmpty else {
+                        self.importMessage = String(localized: "epub 未生成任何页面")
+                        return
+                    }
+                    guard var fresh = self.notebook else { return }
+                    let insertAt = min(self.currentPageIndex + 1, fresh.pages.count)
+                    fresh.pages.insert(contentsOf: pages, at: insertAt)
+                    self.library.update(fresh)
+                    self.currentPageIndex = insertAt
+                    self.importMessage = String(format: String(localized: "已导入 %d 页"), pages.count)
+                case .failure(let err):
+                    self.importMessage = (err as? LocalizedError)?.errorDescription
+                        ?? String(localized: "epub 导入失败")
+                }
+            }
+        }
+    }
+
     /// 处理原生文档选择器选中的文件：文档直接导入，图片进入裁剪编辑。
     private func handlePickedDocument(url: URL) {
         let ext = url.pathExtension.lowercased()
-        if Self.supportedDocumentExts.contains(ext) {
+        if ext == "epub" {
+            self.insertEpub(url: url)
+        } else if Self.supportedDocumentExts.contains(ext) {
             self.insertDocument(url: url)
         } else if Self.supportedImageExts.contains(ext) {
             // 从「文件」选了图片：读取后进入统一的裁剪编辑流程。

@@ -13,8 +13,12 @@ struct DocumentPickerView: UIViewControllerRepresentable {
     var types: [UTType]? = nil
 
     /// public.data 覆盖所有普通文档（含 pdf/txt/docx/doc/图片），
-    /// 不再依赖动态 UTType 声明。
-    static let contentTypes: [UTType] = [.pdf, .plainText, .data]
+    /// 动态加入 epub 容器类型以便在文件 App 中正确识别，失败也不影响 .data 兜底。
+    static let contentTypes: [UTType] = {
+        var types: [UTType] = [.pdf, .plainText, .data]
+        if let epub = UTType("org.idpf.epub-container") { types.append(epub) }
+        return types
+    }()
 
     func makeCoordinator() -> Coordinator {
         Coordinator(onPick: onPick, onCancel: onCancel)
