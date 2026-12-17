@@ -9,7 +9,7 @@ enum AppVersion {
     /// 主版本。
     static let major = 2
     /// 次版本（百分位，00–99）。
-    static let minor = 10
+    static let minor = 11
 
     /// 完整版本号，如 "1.00"。
     static let number: String = String(format: "%d.%02d", major, minor)

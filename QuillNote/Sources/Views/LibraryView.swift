@@ -30,6 +30,8 @@ struct LibraryView: View {
     @State private var showingDocumentImporter = false
     @State private var path = NavigationPath()
     @State private var importMessage: String?
+    @State private var isImportingEpub = false
+    @State private var epubProgress = ""
 
     @State private var showingNewFolder = false
     @State private var newFolderName = ""
@@ -122,6 +124,22 @@ struct LibraryView: View {
             } message: {
                 Text(String(localized: "输入新的笔记本名称。"))
             }
+            .overlay {
+                if isImportingEpub {
+                    ZStack {
+                        Color.black.opacity(0.35).ignoresSafeArea()
+                        VStack(spacing: 16) {
+                            ProgressView().scaleEffect(1.3)
+                            Text(epubProgress)
+                                .font(.subheadline)
+                                .foregroundStyle(.primary)
+                        }
+                        .padding(.horizontal, 28)
+                        .padding(.vertical, 22)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+                    }
+                }
+            }
         }
     }
 
@@ -202,17 +220,44 @@ struct LibraryView: View {
         DocumentPickerView(
             onPick: { url in
                 let ext = url.pathExtension.lowercased()
-                guard EditorView.supportedDocumentExts.contains(ext) else {
+                guard ext == "epub" || EditorView.supportedDocumentExts.contains(ext) else {
                     importMessage = String(format: String(localized: "暂不支持格式 %@"), ext.isEmpty ? "—" : ext)
                     return
                 }
-                do {
-                    let note = try library.createNotebook(fromDocument: url)
-                    path.append(note.id)
-                } catch let err as LocalizedError {
-                    importMessage = err.errorDescription ?? String(localized: "导入失败")
-                } catch {
-                    importMessage = String(localized: "导入失败")
+                if ext == "epub" {
+                    // epub 需 WebKit 渲染，耗时较长：异步转换 + 进度遮罩 + 防重复点击。
+                    guard !isImportingEpub else { return }
+                    isImportingEpub = true
+                    epubProgress = String(localized: "正在转换 epub，请稍候…")
+                    let lib = library
+                    Task {
+                        let result: Result<Notebook, Error>
+                        do {
+                            let note = try await lib.createNotebook(fromEpub: url)
+                            result = .success(note)
+                        } catch {
+                            result = .failure(error)
+                        }
+                        await MainActor.run {
+                            isImportingEpub = false
+                            switch result {
+                            case .success(let note):
+                                path.append(note.id)
+                            case .failure(let err):
+                                importMessage = (err as? LocalizedError)?.errorDescription
+                                    ?? String(localized: "epub 导入失败")
+                            }
+                        }
+                    }
+                } else {
+                    do {
+                        let note = try library.createNotebook(fromDocument: url)
+                        path.append(note.id)
+                    } catch let err as LocalizedError {
+                        importMessage = err.errorDescription ?? String(localized: "导入失败")
+                    } catch {
+                        importMessage = String(localized: "导入失败")
+                    }
                 }
             },
             onCancel: {}
