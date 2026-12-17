@@ -326,9 +326,8 @@ final class EpubImporter {
         let count = max(1, renderer.numberOfPages)
         for i in 0..<count {
             UIGraphicsBeginPDFPage()
-            if let ctx = UIGraphicsGetCurrentContext() {
-                renderer.drawPage(at: i, in: ctx)
-            }
+            // UIKit: drawPage(at:in:) 的 in 参数是页面 CGRect，绘制目标为当前 PDF graphics context。
+            renderer.drawPage(at: i, in: paper)
         }
         UIGraphicsEndPDFContext()
         return pdf as Data
