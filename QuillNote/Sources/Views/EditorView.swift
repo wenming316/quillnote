@@ -43,6 +43,10 @@ struct EditorView: View {
     @StateObject private var thumbCache = ThumbnailCache()
     @State private var showBookmarkJump = false
 
+    // 整页缩放同步：画布内部 zoom 的倍率与视觉原点，供背景/底图/文字层对齐。
+    @State private var pageZoomScale: CGFloat = 1
+    @State private var pageZoomOrigin: CGPoint = .zero
+
     // 文字层
     @State private var textMode = false
     @State private var editingText: TextAnnotation?
@@ -301,6 +305,8 @@ struct EditorView: View {
         // 与 SwiftUI 销毁 AttributeGraph 时产生独占访问冲突而闪退。
         let ink = self.inkStore
         let cache = self.thumbCache
+        let zoomScale = self.$pageZoomScale
+        let zoomOrigin = self.$pageZoomOrigin
         HStack(spacing: 0) {
             // 左侧缩略栏：可隐藏，点按跳页，长按切换书签。
             if self.showThumbnails {
@@ -321,15 +327,21 @@ struct EditorView: View {
             VStack(spacing: 0) {
                 ZStack(alignment: .topLeading) {
                     // 空白页用纸型背景；文档/图片页渲染素材图。批注层不变，走同一套稳定逻辑。
-                    if page.kind == .blank {
-                        PaperBackground(template: nb.pageTemplate,
-                                        gridSpacing: CGFloat(nb.gridSpacing),
-                                        lineSpacing: CGFloat(nb.lineSpacing),
-                                        musicSpacing: CGFloat(nb.lineSpacing) / 4)
-                    } else {
-                        AssetPageBackground(page: page, store: self.documentStore)
-                            .id(page.id)
+                    // 背景层随画布一起缩放：套用与 UIKit zoomed view 完全相同的变换，
+                    // 使纸型网格/底图与笔迹在任意缩放级别都精确对齐。
+                    Group {
+                        if page.kind == .blank {
+                            PaperBackground(template: nb.pageTemplate,
+                                            gridSpacing: CGFloat(nb.gridSpacing),
+                                            lineSpacing: CGFloat(nb.lineSpacing),
+                                            musicSpacing: CGFloat(nb.lineSpacing) / 4)
+                        } else {
+                            AssetPageBackground(page: page, store: self.documentStore)
+                                .id(page.id)
+                        }
                     }
+                    .scaleEffect(zoomScale.wrappedValue, anchor: .topLeading)
+                    .offset(x: zoomOrigin.wrappedValue.x, y: zoomOrigin.wrappedValue.y)
                     InkCanvasView(
                         pageID: page.id,
                         config: self.config,
@@ -351,7 +363,12 @@ struct EditorView: View {
                         onPageSwipe: { delta in
                             self.goPage(self.currentPageIndex + delta)
                         },
-                        resetZoomToken: self.resetZoomToken
+                        resetZoomToken: self.resetZoomToken,
+                        // 缩放同步：只写局部 binding 快照，不捕获 self。
+                        onZoom: { scale, origin in
+                            zoomScale.wrappedValue = scale
+                            zoomOrigin.wrappedValue = origin
+                        }
                     )
                     // 换页强制销毁重建，确保加载的是新页笔迹、旧页在 dismantle 时落盘。
                     .id(page.id)
@@ -368,7 +385,7 @@ struct EditorView: View {
                         .id(page.id)
                     }
 
-                    // 文字层：文字模式下叠加文字对象，可拖动/点按编辑。
+                    // 文字层：文字模式下叠加文字对象，可拖动/点按编辑。随画布一起缩放。
                     if self.textMode && !self.lassoActive {
                         TextOverlayView(
                             pageID: page.id,
@@ -377,6 +394,8 @@ struct EditorView: View {
                             onRequestEdit: { item in self.editingText = item }
                         )
                         .id(page.id)
+                        .scaleEffect(zoomScale.wrappedValue, anchor: .topLeading)
+                        .offset(x: zoomOrigin.wrappedValue.x, y: zoomOrigin.wrappedValue.y)
                     }
                 }
                 .clipped()
@@ -447,6 +466,9 @@ struct EditorView: View {
     private func goPage(_ index: Int) {
         guard let nb = self.notebook, index >= 0, index < nb.pages.count, index != self.currentPageIndex else { return }
         // 旧页画布会因 .id 变化触发 dismantleUIView 自动保存，这里只切索引。
+        // 换页时复位缩放：新画布为 1x，背景层也要回到 1x/零偏移以免错位。
+        self.pageZoomScale = 1
+        self.pageZoomOrigin = .zero
         self.currentPageIndex = index
     }
 

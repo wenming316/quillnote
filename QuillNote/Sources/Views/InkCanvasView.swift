@@ -26,6 +26,10 @@ struct InkCanvasView: UIViewRepresentable {
     var zoomEnabled: Bool = true
     /// 复位缩放令牌：父视图递增此值将画布缩放回 1x。
     var resetZoomToken: Int = 0
+    /// 缩放/平移同步回调：把画布内部 zoom 视图的缩放倍率与视觉原点回传给父视图，
+    /// 供纸型背景、文档底图、文字层套用同一变换，实现"整页"一起缩放。
+    /// 两个参数均在编辑期主线程触发，不涉及销毁期状态写入。
+    var onZoom: ((CGFloat, CGPoint) -> Void)? = nil
 
     func makeUIView(context: Context) -> PKCanvasView {
         let canvas = PKCanvasView()
@@ -63,6 +67,7 @@ struct InkCanvasView: UIViewRepresentable {
         canvas.addGestureRecognizer(pan)
         context.coordinator.onPageSwipe = self.onPageSwipe
         context.coordinator.onInkChanged = self.onInkChanged
+        context.coordinator.onZoom = self.onZoom
         return canvas
     }
 
@@ -83,6 +88,7 @@ struct InkCanvasView: UIViewRepresentable {
         }
         context.coordinator.onPageSwipe = self.onPageSwipe
         context.coordinator.onInkChanged = self.onInkChanged
+        context.coordinator.onZoom = self.onZoom
     }
 
     /// 视图销毁（退出编辑器 / 换页）时强制保存最终笔迹 —— 防丢失核心。
@@ -110,6 +116,7 @@ struct InkCanvasView: UIViewRepresentable {
         var lastConfig: PenConfig?
         var onPageSwipe: ((Int) -> Void)?
         var onInkChanged: ((UUID) -> Void)?
+        var onZoom: ((CGFloat, CGPoint) -> Void)?
         var lastResetToken: Int = 0
 
         init(pageID: UUID, bridge: CanvasBridge, save: @escaping (PKDrawing, CGSize) -> Void) {
@@ -133,6 +140,26 @@ struct InkCanvasView: UIViewRepresentable {
         // 注意：PKCanvasView 内部绘图 view 就是它的第一个 subview（系统私有类）。
         func viewForZooming(in scrollView: UIScrollView) -> UIView? {
             scrollView.subviews.first
+        }
+
+        /// 缩放或平移时，把内部 zoom 视图相对画布可视区域的实时几何回传，
+        /// 供 SwiftUI 背景层套用完全相同的变换，确保纸型/底图/文字与笔迹对齐。
+        private func reportZoom(_ scrollView: UIScrollView) {
+            guard let zoomed = scrollView.subviews.first else { return }
+            // zoomed.frame 是 zoom 视图在 scrollView 内容坐标系中的 frame（已含变换）。
+            // 相对可视区域左上角：origin = zoomed.frame.origin - contentOffset。
+            let origin = CGPoint(x: zoomed.frame.origin.x - scrollView.contentOffset.x,
+                                 y: zoomed.frame.origin.y - scrollView.contentOffset.y)
+            self.onZoom?(scrollView.zoomScale, origin)
+        }
+
+        func scrollViewDidZoom(_ scrollView: UIScrollView) {
+            self.reportZoom(scrollView)
+        }
+
+        func scrollViewDidScroll(_ scrollView: UIScrollView) {
+            // zoomScale==1 时也会有 didScroll（如复位动画），同样需要同步以复位背景。
+            self.reportZoom(scrollView)
         }
 
         /// 允许双指翻页手势与 PencilKit 自身手势共存。
