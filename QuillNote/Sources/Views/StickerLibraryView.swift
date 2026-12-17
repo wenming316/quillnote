@@ -1,6 +1,7 @@
 import SwiftUI
 import PencilKit
 import UIKit
+import PhotosUI
 
 /// 图案库 + 手写签名库：选中的图案/签名以 PKDrawing 回调给调用方插入当前页。
 struct StickerLibraryView: View {
@@ -11,6 +12,8 @@ struct StickerLibraryView: View {
 
     @State private var tab = 0
     @State private var showSignatureEditor = false
+    @State private var showImageSignaturePicker = false
+    @State private var photoItem: PhotosPickerItem?
     @State private var renaming: StickerStore.Signature?
     @State private var renameText = ""
     @State private var notice: String?
@@ -106,6 +109,11 @@ struct StickerLibraryView: View {
                 } label: {
                     Label(String(localized: "手写新签名"), systemImage: "signature")
                 }
+                Button {
+                    showImageSignaturePicker = true
+                } label: {
+                    Label(String(localized: "从图片导入签名"), systemImage: "photo")
+                }
             }
             Section(String(localized: "已保存的签名")) {
                 if store.signatures.isEmpty {
@@ -151,6 +159,31 @@ struct StickerLibraryView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .photosPicker(
+            isPresented: $showImageSignaturePicker,
+            selection: $photoItem,
+            matching: .images
+        )
+        .onChange(of: photoItem) { newItem in
+            guard let newItem else { return }
+            Task {
+                defer { await MainActor.run { photoItem = nil } }
+                guard let data = try? await newItem.loadTransferable(type: Data.self),
+                      let image = UIImage(data: data),
+                      let drawing = StickerStore.signatureDrawing(from: image) else {
+                    await MainActor.run {
+                        notice = String(localized: "图片无法识别为签名，请换用背景干净的图片")
+                    }
+                    return
+                }
+                await MainActor.run {
+                    let name = String(format: String(localized: "图片签名 %d"),
+                                      store.signatures.count + 1)
+                    let sig = store.createSignature(name: name, drawing: drawing)
+                    notice = String(format: String(localized: "已导入签名「%@」"), sig.name)
+                }
+            }
+        }
     }
 }
 

@@ -105,6 +105,89 @@ final class StickerStore: ObservableObject {
         try? fm.removeItem(at: thumbURL(sig.id))
     }
 
+    // MARK: - 图片签名
+
+    /// 把导入的签名图片（png/jpg/heic…）描摹成 PencilKit 笔迹，从而完全复用
+    /// 手写签名的存储、插入、套索缩放/旋转与 PDF 导出流程，无需新增数据结构。
+    /// 原理：白底合成后灰度二值化，逐行扫描每段连续墨迹，转成一条水平 stroke。
+    /// 全程只用 iOS 16 稳定 API（controlPoints + 7 参 PKStrokePoint），
+    /// 不依赖 PKDrawing.image / PKStrokeMask，避开历史渲染崩溃点。
+    static func signatureDrawing(from image: UIImage, targetHeight: CGFloat = 160) -> PKDrawing? {
+        let srcW = image.size.width, srcH = image.size.height
+        guard srcW > 1, srcH > 1 else { return nil }
+        let scale = min(targetHeight / srcH, 2.0)
+        let outSize = CGSize(width: srcW * scale, height: srcH * scale)
+        guard outSize.width > 1, outSize.height > 1 else { return nil }
+
+        // 统一合成到白底：透明 png 的透明区会变白，浅色背景签名也能正确取墨迹。
+        let fmt = UIGraphicsImageRendererFormat.default()
+        fmt.opaque = true
+        fmt.scale = 1
+        let flat = UIGraphicsImageRenderer(size: outSize, format: fmt).image { ctx in
+            UIColor.white.setFill()
+            ctx.fill(CGRect(origin: .zero, size: outSize))
+            image.draw(in: CGRect(origin: .zero, size: outSize))
+        }
+        guard let cg = flat.cgImage,
+              let provider = cg.dataProvider,
+              let cfdata = provider.data,
+              let bytes = CFDataGetBytePtr(cfdata) else { return nil }
+        let bpr = cg.bytesPerRow, bpp = cg.bitsPerPixel / 8
+        let w = cg.width, h = cg.height
+        guard bpp >= 3, w > 1, h > 1 else { return nil }
+
+        let ink = PKInk(.pen, color: .black)
+        var strokes: [PKStroke] = []
+        let stepY = 2          // 每 2 行采样，线宽略大于行距以连成连续墨迹
+        let stepX = 2          // 水平采样步长，控制总控制点数量
+        let threshold = 180    // 亮度阈值：低于此值视为笔画
+        let lineWidth: CGFloat = 3.2
+
+        var y = 0
+        while y < h {
+            var runStart: Int? = nil
+            var x = 0
+            // x == w 作为哨兵列，强制收尾行末最后一段墨迹。
+            while x <= w {
+                let dark: Bool
+                if x == w {
+                    dark = false
+                } else {
+                    let off = y * bpr + x * bpp
+                    let lum = (Int(bytes[off]) + Int(bytes[off + 1]) + Int(bytes[off + 2])) / 3
+                    dark = lum < threshold
+                }
+                if dark {
+                    if runStart == nil { runStart = x }
+                } else if let s = runStart {
+                    var pts: [CGPoint] = []
+                    var px = s
+                    while px < x {
+                        pts.append(CGPoint(x: px, y: y))
+                        px += stepX
+                    }
+                    if x - 1 >= s, px != x - 1 { pts.append(CGPoint(x: x - 1, y: y)) }
+                    if pts.count >= 2 {
+                        let sp = pts.enumerated().map { i, p in
+                            PKStrokePoint(location: p,
+                                          timeOffset: Double(i) * 0.001,
+                                          size: CGSize(width: lineWidth, height: lineWidth),
+                                          opacity: 1, force: 1, azimuth: 0, altitude: 0)
+                        }
+                        let path = PKStrokePath(controlPoints: sp, creationDate: Date())
+                        strokes.append(PKStroke(ink: ink, path: path,
+                                                transform: .identity, mask: nil))
+                    }
+                    runStart = nil
+                }
+                x += 1
+            }
+            y += stepY
+        }
+        guard !strokes.isEmpty else { return nil }
+        return PKDrawing(strokes: strokes)
+    }
+
     // MARK: - 预设图案
 
     enum PresetShape: String, CaseIterable, Identifiable {

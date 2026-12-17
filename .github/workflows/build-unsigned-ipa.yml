@@ -63,7 +63,7 @@ jobs:
       - name: Package unsigned IPA
         id: package
         env:
-          VERSION: "1.92"
+          VERSION: "1.93"
           BUILD: ${{ github.run_number }}
         run: |
           set -euo pipefail

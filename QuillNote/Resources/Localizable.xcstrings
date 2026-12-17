@@ -2983,6 +2983,50 @@
           }
         }
       }
+    },
+    "从图片导入签名": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从图片导入签名"
+          }
+        }
+      }
+    },
+    "图片签名 %d": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "图片签名 %d"
+          }
+        }
+      }
+    },
+    "图片无法识别为签名，请换用背景干净的图片": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "图片无法识别为签名，请换用背景干净的图片"
+          }
+        }
+      }
+    },
+    "已导入签名「%@」": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已导入签名「%@」"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

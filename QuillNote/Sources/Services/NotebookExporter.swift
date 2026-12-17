@@ -68,17 +68,17 @@ enum NotebookExporter {
                     textStore: textStore, canvasRect: canvasRect
                 )
 
-                // 3) 先用 CoreGraphics 在 PDF context 上显式把整页填白。
-                //    根因：原代码用 UIRectFill（依赖 UIGraphicsGetCurrentContext），
-                //    在 renderer 闭包里可能没有作用于 PDF context，导致等比留白
-                //    保持 PDF 默认黑底，预览时表现为上下两条黑边。改用明确的
-                //    cg.fill(pageRect) 后留白为白色，且保留 aspectFit 不裁内容。
+                // 3) 关键修复：先合成一张与 PDF 页面等尺寸的「不透明白底整页图」，
+                //    把内容等比居中贴入；再把这张整页图铺满绘制到 PDF 页面。
+                //    这样上下/左右的 aspectFit 留白本身就是白色像素，而不是依赖
+                //    PDF context 的 fill（在部分预览器/坐标系下不生效，残留黑边）。
+                //    三层保险：整页图白底 + PDF context 填白 + 整页图铺满。
+                let fullPage = fullPageImage(composite: composite, in: pageRect)
                 cg.saveGState()
                 cg.setFillColor(UIColor.white.cgColor)
                 cg.fill(pageRect)
                 cg.restoreGState()
-                let fit = aspectFit(canvasSize, in: pageRect)
-                composite.draw(in: fit)
+                fullPage.draw(in: pageRect)
             }
         }
         return url
@@ -137,6 +137,24 @@ enum NotebookExporter {
                 let inkImage = drawing.image(from: canvasRect, scale: 2)
                 inkImage.draw(in: canvasRect)
             }
+        }
+    }
+
+    /// 把合成内容等比居中贴入一张与 PDF 页面等尺寸的不透明白底整页图。
+    /// 由于整页（含留白）都是白色位图，导出 PDF 时整页铺满即可，绝不会露出黑边。
+    private static func fullPageImage(composite: UIImage, in pageRect: CGRect) -> UIImage {
+        let fmt = UIGraphicsImageRendererFormat()
+        fmt.opaque = true        // 无 alpha 通道：未绘制区域直接是白底而非透明黑
+        fmt.scale = 2
+        let renderer = UIGraphicsImageRenderer(size: pageRect.size, format: fmt)
+        return renderer.image { ctx in
+            let cg = ctx.cgContext
+            // 显式填白整页（opaque 上下文中同样明确一次，双保险）。
+            cg.setFillColor(UIColor.white.cgColor)
+            cg.fill(CGRect(origin: .zero, size: pageRect.size))
+            let fit = aspectFit(composite.size, in:
+                CGRect(origin: .zero, size: pageRect.size))
+            composite.draw(in: fit)
         }
     }
 
