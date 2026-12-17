@@ -182,6 +182,7 @@ final class StickerStore: ObservableObject {
                 PKStrokePoint(location: p,
                               timeOffset: TimeInterval(i) * 0.01,
                               size: CGSize(width: 7, height: 7),
+                              opacity: 1,
                               force: 1,
                               azimuth: 0,
                               altitude: 0)
