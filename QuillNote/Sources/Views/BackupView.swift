@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// NAS 备份与恢复页：配置 WebDAV（HTTPS + Basic 认证 + 自签证书开关），
-/// 测试连接、立即备份、列出云端备份、选择恢复。密码存 Keychain，不落明文。
+/// 测试连接、增量备份、增量恢复。密码存 Keychain，不落明文。
 struct BackupView: View {
     @EnvironmentObject var library: LibraryStore
 
@@ -22,112 +22,14 @@ struct BackupView: View {
 
     var body: some View {
         Form {
-            Section(String(localized: "服务器设置")) {
-                LabeledContent(String(localized: "地址")) {
-                    TextField("https://nas.example.com/quillnote/backups/", text: $serverURL)
-                        .textContentType(.URL)
-                        .keyboardType(.URL)
-                        .autocapitalization(.none)
-                        .disableAutocorrection(true)
-                        .multilineTextAlignment(.trailing)
-                        .font(.subheadline)
-                }
-                LabeledContent(String(localized: "用户名")) {
-                    TextField(String(localized: "用户名"), text: $username)
-                        .textContentType(.username)
-                        .autocapitalization(.none)
-                        .disableAutocorrection(true)
-                        .multilineTextAlignment(.trailing)
-                        .font(.subheadline)
-                }
-                LabeledContent(String(localized: "密码")) {
-                    SecureField(String(localized: "密码"), text: $password)
-                        .textContentType(.password)
-                        .multilineTextAlignment(.trailing)
-                        .font(.subheadline)
-                }
-                Toggle(String(localized: "信任自签 HTTPS 证书"), isOn: $allowSelfSigned)
-            }
-
-            Section {
-                Button {
-                    run(String(localized: "正在连接…")) { client in
-                        try await client.testConnection()
-                        self.message = String(localized: "连接成功")
-                    }
-                } label: {
-                    Label(String(localized: "测试连接"), systemImage: "network")
-                }
-            } header: {
-                Text(String(localized: "连接"))
-            } footer: {
-                Text(String(localized: "仅支持 HTTPS WebDAV（群晖、威联通等 NAS）。使用自签证书请开启上方开关。"))
-            }
-
-            Section(String(localized: "增量备份与恢复")) {
-                Button {
-                    let root = library.storageRoot
-                    run(String(localized: "正在备份…")) { client in
-                        let summary = try await BackupService.incrementalBackup(client: client, root: root)
-                        self.message = String(format: String(localized: "备份完成：%@"), summary.backupMessage)
-                    }
-                } label: {
-                    Label(String(localized: "增量备份到 NAS"), systemImage: "externaldrive.badge.icloud")
-                }
-                Button {
-                    confirmingIncrementalRestore = true
-                } label: {
-                    Label(String(localized: "从 NAS 增量恢复"), systemImage: "arrow.triangle.2.circlepath")
-                }
-                Button {
-                    run(String(localized: "正在获取备份列表…")) { client in
-                        self.remoteFiles = try await BackupService.remoteBackups(client: client)
-                        if self.remoteFiles.isEmpty {
-                            self.message = String(localized: "NAS 上还没有备份")
-                        }
-                    }
-                } label: {
-                    Label(String(localized: "列出 NAS 上的备份"), systemImage: "list.bullet")
-                }
-            } header: {
-                Text(String(localized: "增量备份与恢复"))
-            } footer: {
-                Text(String(localized: "备份仅上传新增或有修改的笔记本；恢复仅更新本地没有或云端较新的笔记本，不覆盖本地更新的内容。"))
-            }
-
-            if !remoteFiles.isEmpty {
-                Section(String(localized: "云端备份")) {
-                    ForEach(remoteFiles, id: \.name) { file in
-                        Button {
-                            confirmingRestore = file
-                        } label: {
-                            HStack {
-                                Label(file.name, systemImage: "arrow.counterclockwise")
-                                Spacer()
-                                Text(formatSize(file.size))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                }
-            }
+            serverSection
+            connectionSection
+            backupSection
+            if !remoteFiles.isEmpty { remoteSection }
         }
         .navigationTitle(String(localized: "备份与恢复"))
         .navigationBarTitleDisplayMode(.inline)
-        .overlay {
-            if busy {
-                ZStack {
-                    Color.black.opacity(0.25).ignoresSafeArea()
-                    VStack(spacing: 14) {
-                        ProgressView()
-                        Text(busyText).font(.subheadline)
-                    }
-                    .padding(24)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
-                }
-            }
-        }
+        .overlay { busyOverlay }
         .alert(String(localized: "提示"), isPresented: .init(
             get: { message != nil },
             set: { if !$0 { message = nil } }
@@ -157,6 +59,126 @@ struct BackupView: View {
         .onAppear { loadPassword() }
         .disabled(busy)
     }
+
+    // MARK: - 分段视图（拆分以减轻 SwiftUI 类型检查负担）
+
+    @ViewBuilder
+    private var serverSection: some View {
+        Section(String(localized: "服务器设置")) {
+            LabeledContent(String(localized: "地址")) {
+                TextField("https://nas.example.com/quillnote/backups/", text: $serverURL)
+                    .textContentType(.URL)
+                    .keyboardType(.URL)
+                    .autocapitalization(.none)
+                    .disableAutocorrection(true)
+                    .multilineTextAlignment(.trailing)
+                    .font(.subheadline)
+            }
+            LabeledContent(String(localized: "用户名")) {
+                TextField(String(localized: "用户名"), text: $username)
+                    .textContentType(.username)
+                    .autocapitalization(.none)
+                    .disableAutocorrection(true)
+                    .multilineTextAlignment(.trailing)
+                    .font(.subheadline)
+            }
+            LabeledContent(String(localized: "密码")) {
+                SecureField(String(localized: "密码"), text: $password)
+                    .textContentType(.password)
+                    .multilineTextAlignment(.trailing)
+                    .font(.subheadline)
+            }
+            Toggle(String(localized: "信任自签 HTTPS 证书"), isOn: $allowSelfSigned)
+        }
+    }
+
+    @ViewBuilder
+    private var connectionSection: some View {
+        Section {
+            Button {
+                run(String(localized: "正在连接…")) { client in
+                    try await client.testConnection()
+                    self.message = String(localized: "连接成功")
+                }
+            } label: {
+                Label(String(localized: "测试连接"), systemImage: "network")
+            }
+        } header: {
+            Text(String(localized: "连接"))
+        } footer: {
+            Text(String(localized: "仅支持 HTTPS WebDAV（群晖、威联通等 NAS）。使用自签证书请开启上方开关。"))
+        }
+    }
+
+    @ViewBuilder
+    private var backupSection: some View {
+        Section {
+            Button {
+                let root = library.storageRoot
+                run(String(localized: "正在备份…")) { client in
+                    let summary = try await BackupService.incrementalBackup(client: client, root: root)
+                    self.message = String(format: String(localized: "备份完成：%@"), summary.backupMessage)
+                }
+            } label: {
+                Label(String(localized: "增量备份到 NAS"), systemImage: "externaldrive.badge.icloud")
+            }
+            Button {
+                confirmingIncrementalRestore = true
+            } label: {
+                Label(String(localized: "从 NAS 增量恢复"), systemImage: "arrow.triangle.2.circlepath")
+            }
+            Button {
+                run(String(localized: "正在获取备份列表…")) { client in
+                    self.remoteFiles = try await BackupService.remoteBackups(client: client)
+                    if self.remoteFiles.isEmpty {
+                        self.message = String(localized: "NAS 上还没有备份")
+                    }
+                }
+            } label: {
+                Label(String(localized: "列出 NAS 上的备份"), systemImage: "list.bullet")
+            }
+        } header: {
+            Text(String(localized: "增量备份与恢复"))
+        } footer: {
+            Text(String(localized: "备份仅上传新增或有修改的笔记本；恢复仅更新本地没有或云端较新的笔记本，不覆盖本地更新的内容。"))
+        }
+    }
+
+    @ViewBuilder
+    private var remoteSection: some View {
+        Section(String(localized: "云端备份")) {
+            ForEach(remoteFiles, id: \.name) { file in
+                Button {
+                    confirmingRestore = file
+                } label: {
+                    HStack {
+                        Label(file.name, systemImage: "arrow.counterclockwise")
+                        Spacer()
+                        Text(formatSize(file.size))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var busyOverlay: some View {
+        if busy {
+            ZStack {
+                Color.black.opacity(0.25).ignoresSafeArea()
+                VStack(spacing: 14) {
+                    ProgressView()
+                    Text(busyText).font(.subheadline)
+                }
+                .padding(24)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+            }
+        }
+    }
+
+    // MARK: - 逻辑
 
     /// 构造客户端并运行异步任务，统一处理忙碌态与错误提示。
     private func run(_ text: String, _ work: @escaping (WebDAVClient) async throws -> Void) {
