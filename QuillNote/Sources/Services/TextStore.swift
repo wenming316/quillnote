@@ -160,10 +160,16 @@ final class FontStore: ObservableObject {
         }
     }
 
-    /// 注册字体到当前进程，返回是否成功。iOS 签名为 error 指针 + Bool 返回值。
+    /// 注册字体到当前进程，返回是否成功。iOS 仅支持 .process / .persistent。
     @discardableResult
     private func registerFont(at url: URL) -> Bool {
-        CTFontManagerRegisterFontsForURL(url as CFURL, .session, nil)
+        CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+    }
+
+    /// 读取字体 descriptor 属性（iOS 上用 C 函数，Swift overlay 无 object(forKey:)）。
+    private func descriptorString(_ descriptor: CTFontDescriptor, _ key: CFString) -> String? {
+        guard let value = CTFontDescriptorCopyAttribute(descriptor, key) else { return nil }
+        return value as? String
     }
 
     /// 系统预置字体（精选常用中英文字体，动态取可用名称）。
@@ -199,7 +205,7 @@ final class FontStore: ObservableObject {
         // 读取 PostScript 名称（用 descriptor 的 object(forKey:)，iOS16 稳定）。
         guard let descriptors = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor],
               let desc = descriptors.first,
-              let psName = desc.object(forKey: kCTFontPostScriptNameKey) as? String else {
+              let psName = descriptorString(desc, kCTFontPostScriptNameKey) else {
             return nil
         }
         // 文件名用 psName + 扩展，避免冲突。
@@ -216,7 +222,7 @@ final class FontStore: ObservableObject {
         let ok = registerFont(at: dest)
         guard ok || UIFont(name: psName, size: 12) != nil else { return nil }
 
-        let display = (desc.object(forKey: kCTFontFamilyNameKey) as? String) ?? psName
+        let display = descriptorString(desc, kCTFontFamilyNameKey) ?? psName
         let item = ImportedFont(id: fileName, displayName: display, postScriptName: psName)
         imported.append(item)
         persistIndex()
@@ -225,7 +231,7 @@ final class FontStore: ObservableObject {
 
     func removeFont(_ font: ImportedFont) {
         let url = root.appendingPathComponent(font.id)
-        _ = CTFontManagerUnregisterFontsForURL(url as CFURL, .session, nil)
+        _ = CTFontManagerUnregisterFontsForURL(url as CFURL, .process, nil)
         try? fileManager.removeItem(at: url)
         imported.removeAll { $0.id == font.id }
         persistIndex()

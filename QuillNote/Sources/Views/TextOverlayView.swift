@@ -115,7 +115,6 @@ struct TextEditorSheet: View {
             }
             .sheet(isPresented: $showingFontImporter) {
                 DocumentPickerView(
-                    types: [.data],
                     onPick: { url in
                         if fontStore.importFont(from: url) != nil {
                             importMessage = String(localized: "字体已导入")
@@ -123,7 +122,8 @@ struct TextEditorSheet: View {
                             importMessage = String(localized: "字体导入失败，请确认是有效的 ttf/otf 文件")
                         }
                     },
-                    onCancel: {}
+                    onCancel: {},
+                    types: [.data]
                 )
             }
             .alert(String(localized: "字体"), isPresented: .init(
