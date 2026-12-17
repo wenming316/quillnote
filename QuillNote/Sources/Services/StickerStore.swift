@@ -277,18 +277,15 @@ final class StickerStore: ObservableObject {
     /// 纯 CoreGraphics 渲染笔迹缩略图并输出 PNG。
     /// 遍历每条 stroke 的控制点（应用其 transform），按 ink 颜色连成线。
     /// 不使用 PKDrawing.image —— 避开 PencilKit 对程序化/重建 stroke 渲染时的崩溃。
-    static func renderThumbnailPNG(_ drawing: PKDrawing, max: CGFloat = 120) -> Data? {
+    static func renderThumbnailPNG(_ drawing: PKDrawing, maxSide: CGFloat = 120) -> Data? {
         let strokes = drawing.strokes
         guard !strokes.isEmpty else { return nil }
 
         // 先汇总所有控制点，求整体包围盒（应用每条 stroke 的 transform 到画布坐标）。
-        typealias Point = (cg: CGPoint, width: CGFloat, color: UIColor)
-        var all: [Point] = []
+        var all: [CGPoint] = []
         for stroke in strokes {
-            let color: UIColor = stroke.ink.color
             for p in stroke.path {
-                let loc = p.location.applying(stroke.transform)
-                all.append((loc, p.size.width, color))
+                all.append(p.location.applying(stroke.transform))
             }
         }
         guard !all.isEmpty else { return nil }
@@ -296,15 +293,15 @@ final class StickerStore: ObservableObject {
         var minX = CGFloat.infinity, minY = CGFloat.infinity
         var maxX = -CGFloat.infinity, maxY = -CGFloat.infinity
         for pt in all {
-            minX = min(minX, pt.cg.x); maxX = max(maxX, pt.cg.x)
-            minY = min(minY, pt.cg.y); maxY = max(maxY, pt.cg.y)
+            minX = min(minX, pt.x); maxX = max(maxX, pt.x)
+            minY = min(minY, pt.y); maxY = max(maxY, pt.y)
         }
         guard maxX > minX, maxY > minY else { return nil }
 
         let pad: CGFloat = 10
         let w = (maxX - minX) + pad * 2
         let h = (maxY - minY) + pad * 2
-        let scale = min(max / w, max / h, 3)
+        let scale = min(maxSide / w, maxSide / h, 3)
         guard scale > 0 else { return nil }
         let size = CGSize(width: max(1, w * scale), height: max(1, h * scale))
 
@@ -315,15 +312,15 @@ final class StickerStore: ObservableObject {
             let c = ctx.cgContext
             c.scaleBy(x: scale, y: scale)
             c.translateBy(x: -minX + pad, y: -minY + pad)
-            c.lineCap = .round
-            c.lineJoin = .round
+            c.lineCap = CGLineCap.round
+            c.lineJoin = CGLineJoin.round
             for stroke in strokes {
                 let pts = stroke.path.map { $0.location.applying(stroke.transform) }
                 guard !pts.isEmpty else { continue }
                 c.setStrokeColor(stroke.ink.color.cgColor)
                 c.setFillColor(stroke.ink.color.cgColor)
                 // 用第一个点的 size.width 作为线宽基准（签名笔迹粗细基本一致）。
-                let lw = max(1.2, pts.count > 0 ? stroke.path.first?.size.width ?? 2 : 2)
+                let lw = max(1.2, stroke.path.first?.size.width ?? 2)
                 c.setLineWidth(lw)
                 if pts.count == 1 {
                     c.fillEllipse(in: CGRect(x: pts[0].x - lw/2, y: pts[0].y - lw/2,
