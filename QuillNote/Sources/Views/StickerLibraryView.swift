@@ -118,7 +118,8 @@ struct StickerLibraryView: View {
                         ZStack {
                             RoundedRectangle(cornerRadius: 6)
                                 .fill(Color.secondary.opacity(0.08))
-                            if let img = StickerStore.thumbnail(store.drawing(for: sig), max: 100) {
+                            // 只读纯 CG 缓存 PNG，彻底绕开 PKDrawing.image 渲染崩溃。
+                            if let img = store.thumbnailImage(for: sig) {
                                 Image(uiImage: img)
                                     .resizable()
                                     .scaledToFit()

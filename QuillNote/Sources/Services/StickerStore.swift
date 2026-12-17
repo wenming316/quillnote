@@ -26,6 +26,7 @@ final class StickerStore: ObservableObject {
 
     private var indexURL: URL { root.appendingPathComponent("index.json") }
     private func fileURL(_ id: UUID) -> URL { root.appendingPathComponent(id.uuidString + ".pencil") }
+    private func thumbURL(_ id: UUID) -> URL { root.appendingPathComponent(id.uuidString + ".png") }
 
     private func load() {
         guard let data = try? Data(contentsOf: indexURL),
@@ -47,6 +48,10 @@ final class StickerStore: ObservableObject {
                             createdAt: Date())
         signatures.insert(sig, at: 0)
         persistIndex()
+        // 先生成缩略图缓存——此刻 drawing 是内存中的原生笔迹，控制点最稳；
+        // 且必须在 saveDrawing 发出 objectWillChange 之前完成，避免列表重绘时缓存未就绪。
+        // 列表只读 PNG，彻底不碰 PencilKit 的 image 渲染。
+        cacheThumbnail(drawing, for: sig)
         saveDrawing(drawing, for: sig)
         return sig
     }
@@ -63,6 +68,27 @@ final class StickerStore: ObservableObject {
         return d
     }
 
+    /// 用纯 CoreGraphics 把笔迹控制点连成线，生成缩略图 PNG 缓存。
+    /// 完全绕开 `PKDrawing.image(from:scale:)`（该 API 在本环境对某些 stroke 会崩溃）。
+    private func cacheThumbnail(_ drawing: PKDrawing, for sig: Signature) {
+        guard let png = Self.renderThumbnailPNG(drawing) else { return }
+        try? png.write(to: thumbURL(sig.id), options: .atomic)
+    }
+
+    /// 读取签名缩略图；旧版本签名没有缓存时，按需用磁盘笔迹补生成一次。
+    /// 返回 UIImage 供列表显示——纯 UIKit/ImageIO，不触发 PencilKit 渲染。
+    func thumbnailImage(for sig: Signature) -> UIImage? {
+        if let data = try? Data(contentsOf: thumbURL(sig.id)),
+           let img = UIImage(data: data) { return img }
+        // 兼容旧数据：从磁盘笔迹补生成缓存。
+        let d = drawing(for: sig)
+        cacheThumbnail(d, for: sig)
+        if let data = try? Data(contentsOf: thumbURL(sig.id)) {
+            return UIImage(data: data)
+        }
+        return nil
+    }
+
     func rename(_ sig: Signature, to name: String) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
@@ -76,6 +102,7 @@ final class StickerStore: ObservableObject {
         signatures.removeAll { $0.id == sig.id }
         persistIndex()
         try? fm.removeItem(at: fileURL(sig.id))
+        try? fm.removeItem(at: thumbURL(sig.id))
     }
 
     // MARK: - 预设图案
@@ -247,12 +274,67 @@ final class StickerStore: ObservableObject {
         )
     }
 
-    /// 生成缩略图，供图案/签名库网格预览。
-    static func thumbnail(_ drawing: PKDrawing, max: CGFloat = 120) -> UIImage? {
-        let b = drawing.bounds
-        guard b.width > 1, b.height > 1 else { return nil }
-        let from = b.insetBy(dx: -12, dy: -12)
-        let scale = min(max / from.width, max / from.height, 2)
-        return drawing.image(from: from, scale: scale)
+    /// 纯 CoreGraphics 渲染笔迹缩略图并输出 PNG。
+    /// 遍历每条 stroke 的控制点（应用其 transform），按 ink 颜色连成线。
+    /// 不使用 PKDrawing.image —— 避开 PencilKit 对程序化/重建 stroke 渲染时的崩溃。
+    static func renderThumbnailPNG(_ drawing: PKDrawing, max: CGFloat = 120) -> Data? {
+        let strokes = drawing.strokes
+        guard !strokes.isEmpty else { return nil }
+
+        // 先汇总所有控制点，求整体包围盒（应用每条 stroke 的 transform 到画布坐标）。
+        typealias Point = (cg: CGPoint, width: CGFloat, color: UIColor)
+        var all: [Point] = []
+        for stroke in strokes {
+            let color: UIColor = stroke.ink.color
+            for p in stroke.path {
+                let loc = p.location.applying(stroke.transform)
+                all.append((loc, p.size.width, color))
+            }
+        }
+        guard !all.isEmpty else { return nil }
+
+        var minX = CGFloat.infinity, minY = CGFloat.infinity
+        var maxX = -CGFloat.infinity, maxY = -CGFloat.infinity
+        for pt in all {
+            minX = min(minX, pt.cg.x); maxX = max(maxX, pt.cg.x)
+            minY = min(minY, pt.cg.y); maxY = max(maxY, pt.cg.y)
+        }
+        guard maxX > minX, maxY > minY else { return nil }
+
+        let pad: CGFloat = 10
+        let w = (maxX - minX) + pad * 2
+        let h = (maxY - minY) + pad * 2
+        let scale = min(max / w, max / h, 3)
+        guard scale > 0 else { return nil }
+        let size = CGSize(width: max(1, w * scale), height: max(1, h * scale))
+
+        let format = UIGraphicsImageRendererFormat.default()
+        format.opaque = false
+        let renderer = UIGraphicsImageRenderer(size: size, format: format)
+        let image = renderer.image { ctx in
+            let c = ctx.cgContext
+            c.scaleBy(x: scale, y: scale)
+            c.translateBy(x: -minX + pad, y: -minY + pad)
+            c.lineCap = .round
+            c.lineJoin = .round
+            for stroke in strokes {
+                let pts = stroke.path.map { $0.location.applying(stroke.transform) }
+                guard !pts.isEmpty else { continue }
+                c.setStrokeColor(stroke.ink.color.cgColor)
+                c.setFillColor(stroke.ink.color.cgColor)
+                // 用第一个点的 size.width 作为线宽基准（签名笔迹粗细基本一致）。
+                let lw = max(1.2, pts.count > 0 ? stroke.path.first?.size.width ?? 2 : 2)
+                c.setLineWidth(lw)
+                if pts.count == 1 {
+                    c.fillEllipse(in: CGRect(x: pts[0].x - lw/2, y: pts[0].y - lw/2,
+                                             width: lw, height: lw))
+                } else {
+                    c.move(to: pts[0])
+                    for p in pts.dropFirst() { c.addLine(to: p) }
+                    c.strokePath()
+                }
+            }
+        }
+        return image.pngData()
     }
 }
