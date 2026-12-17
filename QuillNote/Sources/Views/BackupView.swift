@@ -180,7 +180,7 @@ struct BackupView: View {
 
     @ViewBuilder
     private var rollbackSection: some View {
-        Section(String(localized: "恢复前本地快照")) {
+        Section {
             ForEach(localSnapshots, id: \.self) { name in
                 Button {
                     confirmingRollback = name
