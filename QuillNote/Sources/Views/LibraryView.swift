@@ -23,9 +23,22 @@ struct LibraryView: View {
                     EditorView(notebookID: id)
                 }
             }
+            .navigationDestination(for: LibraryRoute.self) { route in
+                switch route {
+                case .trash:
+                    TrashView()
+                }
+            }
             .navigationTitle(String(localized: "我的笔记"))
             .toolbar {
                 ToolbarItemGroup(placement: .navigationBarTrailing) {
+                    Button {
+                        path.append(LibraryRoute.trash)
+                    } label: {
+                        Image(systemName: "trash")
+                    }
+                    .accessibilityLabel(String(localized: "回收站"))
+
                     Button {
                         showingDocumentImporter = true
                     } label: {

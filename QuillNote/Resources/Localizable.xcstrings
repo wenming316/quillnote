@@ -67,6 +67,17 @@
         }
       }
     },
+    "删除的笔记本会先放在这里": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除的笔记本会先放在这里"
+          }
+        }
+      }
+    },
     "加页": {
       "comment": "",
       "localizations": {
@@ -107,6 +118,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "名称"
+          }
+        }
+      }
+    },
+    "回收站": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回收站"
+          }
+        }
+      }
+    },
+    "回收站是空的": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回收站是空的"
           }
         }
       }
@@ -199,6 +232,17 @@
         }
       }
     },
+    "将永久删除回收站中的所有笔记本，无法恢复。": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将永久删除回收站中的所有笔记本，无法恢复。"
+          }
+        }
+      }
+    },
     "尖锋": {
       "comment": "",
       "localizations": {
@@ -250,6 +294,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "开"
+          }
+        }
+      }
+    },
+    "彻底删除": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "彻底删除"
+          }
+        }
+      }
+    },
+    "恢复": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复"
           }
         }
       }
@@ -452,6 +518,17 @@
         }
       }
     },
+    "此笔记本将被永久删除，无法恢复。": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此笔记本将被永久删除，无法恢复。"
+          }
+        }
+      }
+    },
     "添加": {
       "comment": "",
       "localizations": {
@@ -459,6 +536,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "添加"
+          }
+        }
+      }
+    },
+    "清空": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清空"
+          }
+        }
+      }
+    },
+    "清空回收站": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清空回收站"
           }
         }
       }
