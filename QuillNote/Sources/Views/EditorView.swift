@@ -21,6 +21,8 @@ struct EditorView: View {
     @State private var photoItem: PhotosPickerItem?
     @State private var editingImage: UIImage?
     @State private var importMessage: String?
+    @State private var shareURL: URL?
+    @State private var isExporting = false
     @StateObject private var bridge = CanvasBridge()
 
     private var inkStore: InkStore {
@@ -58,6 +60,10 @@ struct EditorView: View {
                     }
                     Button { self.showImageImporter = true } label: {
                         Label(String(localized: "插入图片"), systemImage: "photo")
+                    }
+                    Divider()
+                    Button { self.exportPDF() } label: {
+                        Label(String(localized: "导出 PDF"), systemImage: "square.and.arrow.up")
                     }
                 } label: {
                     Image(systemName: "plus.circle.fill")
@@ -134,6 +140,30 @@ struct EditorView: View {
         } message: {
             Text(self.importMessage ?? "")
         }
+        // 导出进度遮罩。
+        .overlay {
+            if self.isExporting {
+                ZStack {
+                    Color.black.opacity(0.35).ignoresSafeArea()
+                    VStack(spacing: 14) {
+                        ProgressView()
+                        Text(String(localized: "正在生成 PDF…"))
+                            .font(.subheadline).foregroundStyle(.primary)
+                    }
+                    .padding(24)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+                }
+            }
+        }
+        // 系统分享导出的 PDF。
+        .sheet(isPresented: .init(
+            get: { self.shareURL != nil },
+            set: { if !$0 { self.shareURL = nil } }
+        )) {
+            if let url = self.shareURL {
+                ActivityView(items: [url]) { self.shareURL = nil }
+            }
+        }
         .onAppear { self.load() }
     }
 
@@ -152,8 +182,9 @@ struct EditorView: View {
                     pageID: page.id,
                     config: self.config,
                     bridge: self.bridge,
-                    onSave: { drawing, pageID in
+                    onSave: { drawing, pageID, size in
                         self.inkStore.save(drawing, pageID: pageID)
+                        self.inkStore.saveCanvasSize(size, pageID: pageID)
                     },
                     load: { pageID in
                         self.inkStore.load(pageID: pageID)
@@ -236,6 +267,36 @@ struct EditorView: View {
         nb.pageTemplate = raw
         self.library.update(nb)
         self.showTemplatePicker = false
+    }
+
+    /// 导出整本为 PDF：后台合成，完成后弹出系统分享面板。
+    private func exportPDF() {
+        guard let nb = self.notebook, !nb.pages.isEmpty else {
+            self.importMessage = String(localized: "笔记本没有可导出的页面")
+            return
+        }
+        self.isExporting = true
+        let ink = self.inkStore
+        let docs = self.documentStore
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result: Result<URL, Error>
+            do {
+                result = .success(try NotebookExporter.export(notebook: nb, inkStore: ink,
+                                                              documentStore: docs))
+            } catch {
+                result = .failure(error)
+            }
+            DispatchQueue.main.async {
+                self.isExporting = false
+                switch result {
+                case .success(let url):
+                    self.shareURL = url
+                case .failure(let err):
+                    self.importMessage = (err as? LocalizedError)?.errorDescription
+                        ?? String(localized: "导出失败")
+                }
+            }
+        }
     }
 
     /// 在当前页之后插入导入的文档页（PDF 每页一张）。

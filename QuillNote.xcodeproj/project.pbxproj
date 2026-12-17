@@ -27,6 +27,8 @@
 		A1000014000000000000014 /* AssetPageBackground.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000014000000000000014 /* AssetPageBackground.swift */; };
 		A1000015000000000000015 /* DocumentPickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000015000000000000015 /* DocumentPickerView.swift */; };
 		A1000016000000000000016 /* ImageCropView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000016000000000000016 /* ImageCropView.swift */; };
+		A1000017000000000000017 /* NotebookExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000017000000000000017 /* NotebookExporter.swift */; };
+		A1000018000000000000018 /* ActivityView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000018000000000000018 /* ActivityView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -51,6 +53,8 @@
 		A2000014000000000000014 /* AssetPageBackground.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssetPageBackground.swift; sourceTree = "<group>"; };
 		A2000015000000000000015 /* DocumentPickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentPickerView.swift; sourceTree = "<group>"; };
 		A2000016000000000000016 /* ImageCropView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageCropView.swift; sourceTree = "<group>"; };
+		A2000017000000000000017 /* NotebookExporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotebookExporter.swift; sourceTree = "<group>"; };
+		A2000018000000000000018 /* ActivityView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -144,6 +148,8 @@
 				A2000013000000000000013 /* DocumentStore.swift */,
 				A2000015000000000000015 /* DocumentPickerView.swift */,
 				A2000016000000000000016 /* ImageCropView.swift */,
+				A2000017000000000000017 /* NotebookExporter.swift */,
+				A2000018000000000000018 /* ActivityView.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -256,6 +262,8 @@
 			A1000014000000000000014 /* AssetPageBackground.swift in Sources */,
 			A1000015000000000000015 /* DocumentPickerView.swift in Sources */,
 			A1000016000000000000016 /* ImageCropView.swift in Sources */,
+			A1000017000000000000017 /* NotebookExporter.swift in Sources */,
+			A1000018000000000000018 /* ActivityView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -325,7 +333,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				MARKETING_VERSION = 1.12;
+				MARKETING_VERSION = 1.20;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -348,7 +356,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				MARKETING_VERSION = 1.12;
+				MARKETING_VERSION = 1.20;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};

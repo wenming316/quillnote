@@ -177,6 +177,28 @@
         }
       }
     },
+    "导出 PDF": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导出 PDF"
+          }
+        }
+      }
+    },
+    "导出失败": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导出失败"
+          }
+        }
+      }
+    },
     "尖锋": {
       "comment": "",
       "localizations": {
@@ -397,6 +419,17 @@
         }
       }
     },
+    "正在生成 PDF…": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在生成 PDF…"
+          }
+        }
+      }
+    },
     "正文纸型": {
       "comment": "",
       "localizations": {
@@ -492,6 +525,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "笔记本名称"
+          }
+        }
+      }
+    },
+    "笔记本没有可导出的页面": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "笔记本没有可导出的页面"
           }
         }
       }

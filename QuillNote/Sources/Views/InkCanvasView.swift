@@ -9,7 +9,8 @@ struct InkCanvasView: UIViewRepresentable {
     let config: PenConfig
     let bridge: CanvasBridge
     /// 笔迹变化时回调（保存），由父视图传入；coordinator 持有稳定快照。
-    let onSave: (PKDrawing, UUID) -> Void
+    /// canvasSize 为编辑时画布逻辑尺寸，供导出时精确复刻布局对齐笔迹与底图。
+    let onSave: (PKDrawing, UUID, CGSize) -> Void
     /// 加载当前页笔迹。
     let load: (UUID) -> PKDrawing
 
@@ -43,23 +44,23 @@ struct InkCanvasView: UIViewRepresentable {
     /// 注意：此处只做纯文件保存 + 断开弱引用，绝不修改任何 @Published 状态，
     /// 否则会在 SwiftUI 销毁视图的过程中触发 AttributeGraph 更新而闪退。
     static func dismantleUIView(_ canvas: PKCanvasView, coordinator: Coordinator) {
-        coordinator.save(canvas.drawing)
+        coordinator.save(canvas.drawing, canvas.bounds.size)
         // 带画布身份校验：只断开当前正绑定的画布，避免换页时旧画布误清新画布引用。
         coordinator.bridge.detachQuietly(canvas)
     }
 
     func makeCoordinator() -> Coordinator {
         Coordinator(pageID: self.pageID, bridge: self.bridge,
-                    save: { drawing in self.onSave(drawing, self.pageID) })
+                    save: { drawing, size in self.onSave(drawing, self.pageID, size) })
     }
 
     final class Coordinator: NSObject, PKCanvasViewDelegate {
         let pageID: UUID
         let bridge: CanvasBridge
-        let save: (PKDrawing) -> Void
+        let save: (PKDrawing, CGSize) -> Void
         var lastConfig: PenConfig?
 
-        init(pageID: UUID, bridge: CanvasBridge, save: @escaping (PKDrawing) -> Void) {
+        init(pageID: UUID, bridge: CanvasBridge, save: @escaping (PKDrawing, CGSize) -> Void) {
             self.pageID = pageID
             self.bridge = bridge
             self.save = save
@@ -67,7 +68,7 @@ struct InkCanvasView: UIViewRepresentable {
 
         /// 每次笔画变化：立即保存（防丢失）+ 记入撤销栈。
         func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
-            self.save(canvasView.drawing)
+            self.save(canvasView.drawing, canvasView.bounds.size)
             self.bridge.recordChange(canvasView.drawing)
         }
     }
