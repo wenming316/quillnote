@@ -53,6 +53,7 @@ enum NotebookExporter {
         try? FileManager.default.removeItem(at: url)
 
         try renderer.writePDF(to: url) { context in
+            let cg = context.cgContext
             for page in notebook.pages {
                 context.beginPage()
 
@@ -67,10 +68,16 @@ enum NotebookExporter {
                     textStore: textStore, canvasRect: canvasRect
                 )
 
-                // 3) 等比居中放入 A4 页面。
+                // 3) 先用 CoreGraphics 在 PDF context 上显式把整页填白。
+                //    根因：原代码用 UIRectFill（依赖 UIGraphicsGetCurrentContext），
+                //    在 renderer 闭包里可能没有作用于 PDF context，导致等比留白
+                //    保持 PDF 默认黑底，预览时表现为上下两条黑边。改用明确的
+                //    cg.fill(pageRect) 后留白为白色，且保留 aspectFit 不裁内容。
+                cg.saveGState()
+                cg.setFillColor(UIColor.white.cgColor)
+                cg.fill(pageRect)
+                cg.restoreGState()
                 let fit = aspectFit(canvasSize, in: pageRect)
-                UIColor.white.setFill()
-                UIRectFill(pageRect)
                 composite.draw(in: fit)
             }
         }
@@ -88,9 +95,11 @@ enum NotebookExporter {
         return renderer.image { ctx in
             let cg = ctx.cgContext
 
-            // 白底
-            UIColor.white.setFill()
-            UIRectFill(canvasRect)
+            // 白底（CoreGraphics 显式填白，避免透明区域在预览时变黑）
+            cg.saveGState()
+            cg.setFillColor(UIColor.white.cgColor)
+            cg.fill(canvasRect)
+            cg.restoreGState()
 
             // 底图
             switch page.kind {
@@ -131,7 +140,7 @@ enum NotebookExporter {
         }
     }
 
-    /// 等比适应并居中。
+    /// 等比适应并居中（保留，供底图等比绘制等场景使用）。
     private static func aspectFit(_ size: CGSize, in rect: CGRect) -> CGRect {
         guard size.width > 0, size.height > 0 else { return rect }
         let scale = min(rect.width / size.width, rect.height / size.height)

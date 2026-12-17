@@ -15,6 +15,10 @@ struct LassoOverlay: View {
 
     @State private var lassoPoints: [CGPoint] = []
     @State private var isDrawingLasso = false
+    /// 最近一次成功选中所用的手绘轮廓，用于以自然形状显示选中区域（而非矩形框）。
+    @State private var selectionOutline: [CGPoint] = []
+    /// 手势开始时的轮廓基线，用于把变换同步应用到自然形状轮廓。
+    @State private var outlineBase: [CGPoint] = []
     @State private var gestureBase: PKDrawing?
     @State private var startLocation: CGPoint = .zero
     // 双指捏合缩放：scale 是相对手势起点的累积值，需固定基准 drawing 与中心。
@@ -29,6 +33,37 @@ struct LassoOverlay: View {
 
     private var selectedBounds: CGRect? {
         LassoService.bounds(bridge.liveDrawing, indices: selection)
+    }
+
+    /// 自然形状选中标记：手绘套索轮廓用半透明填充 + 实线描边（贴合用户实际圈选范围），
+    /// 无手绘轮廓（如全选）时回退到圆角矩形包围盒。
+    @ViewBuilder
+    private func selectionOutlineView(box: CGRect) -> some View {
+        if selectionOutline.count >= 3 {
+            Path { p in
+                p.move(to: selectionOutline[0])
+                for pt in selectionOutline.dropFirst() { p.addLine(to: pt) }
+                p.closeSubpath()
+            }
+            .fill(Color.accentColor.opacity(0.12))
+            .overlay(
+                Path { p in
+                    p.move(to: selectionOutline[0])
+                    for pt in selectionOutline.dropFirst() { p.addLine(to: pt) }
+                    p.closeSubpath()
+                }
+                .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 1.6, dash: [5, 3]))
+            )
+        } else {
+            RoundedRectangle(cornerRadius: 4)
+                .fill(Color.accentColor.opacity(0.12))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 4)
+                        .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                )
+                .frame(width: box.width, height: box.height)
+                .position(x: box.midX, y: box.midY)
+        }
     }
 
     var body: some View {
@@ -56,6 +91,8 @@ struct LassoOverlay: View {
                                 self.lassoPoints = []
                                 let hits = LassoService.hitTest(self.bridge.liveDrawing, polygon: pts)
                                 self.selection = hits
+                                // 用自然形状轮廓标记选中区域；无命中则清空回退矩形框。
+                                self.selectionOutline = hits.isEmpty ? [] : pts
                                 if hits.isEmpty {
                                     notify(String(localized: "未选中任何笔迹"))
                                 } else {
@@ -75,10 +112,16 @@ struct LassoOverlay: View {
                     .allowsHitTesting(false)
                 }
 
-                // 选中框 + 移动手势（位于套索层之上，优先接收手势）。
+                // 选中标记 + 移动手势（位于套索层之上，优先接收手势）。
                 if let box = selectedBounds, !selection.isEmpty {
-                    RoundedRectangle(cornerRadius: 4)
-                        .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                    // 自然形状高亮：优先用用户手绘的套索轮廓（半透明填充 + 实线描边），
+                    // 全选等无手绘轮廓的场景回退到贴合笔迹包围盒的圆角矩形。
+                    selectionOutlineView(box: box)
+                        .allowsHitTesting(false)
+
+                    // 透明矩形承接移动/缩放/旋转手势（保证任意位置可按住操作）。
+                    Rectangle()
+                        .fill(Color.clear)
                         .frame(width: box.width, height: box.height)
                         .position(x: box.midX, y: box.midY)
                         .contentShape(Rectangle())
@@ -140,9 +183,16 @@ struct LassoOverlay: View {
 
     // MARK: - 手势
 
+    /// 把变换同步应用到自然形状轮廓，使其跟随选中笔迹一起移动/缩放/旋转。
+    private func applyOutline(_ transform: CGAffineTransform) {
+        guard !outlineBase.isEmpty else { return }
+        selectionOutline = outlineBase.map { $0.applying(transform) }
+    }
+
     private func handleMoveChanged(_ value: DragGesture.Value, in box: CGRect) {
         if gestureBase == nil {
             gestureBase = bridge.liveDrawing
+            outlineBase = selectionOutline
             startLocation = value.startLocation
             bridge.beginGesture()
         }
@@ -151,11 +201,13 @@ struct LassoOverlay: View {
         let dy = value.location.y - startLocation.y
         let t = CGAffineTransform(translationX: dx, y: dy)
         bridge.preview(LassoService.transform(base, indices: selection, by: t))
+        applyOutline(t)
     }
 
     private func handleScaleChanged(_ value: DragGesture.Value, in box: CGRect) {
         if gestureBase == nil {
             gestureBase = bridge.liveDrawing
+            outlineBase = selectionOutline
             startLocation = value.startLocation
             bridge.beginGesture()
         }
@@ -164,9 +216,9 @@ struct LassoOverlay: View {
         let dx = value.location.x - startLocation.x
         let factor = max(0.3, min(3.0, 1.0 + dx / 200.0))
         let center = CGPoint(x: box.midX, y: box.midY)
-        bridge.preview(LassoService.transform(base, indices: selection,
-                                              by: LassoService.scaleTransform(factor: factor,
-                                                                              around: center)))
+        let t = LassoService.scaleTransform(factor: factor, around: center)
+        bridge.preview(LassoService.transform(base, indices: selection, by: t))
+        applyOutline(t)
     }
 
     /// 双指捏合缩放：value 为相对手势起点的累积倍率，始终基于固定基线换算，避免越缩越偏。
@@ -174,15 +226,15 @@ struct LassoOverlay: View {
         isMagnifying = true
         if magnifyBase == nil {
             magnifyBase = bridge.liveDrawing
+            outlineBase = selectionOutline
             magnifyCenter = CGPoint(x: box.midX, y: box.midY)
             bridge.beginGesture()
         }
         guard let base = magnifyBase else { return }
         let factor = max(0.2, min(6.0, value))
-        bridge.preview(LassoService.transform(
-            base, indices: selection,
-            by: LassoService.scaleTransform(factor: factor, around: magnifyCenter)
-        ))
+        let t = LassoService.scaleTransform(factor: factor, around: magnifyCenter)
+        bridge.preview(LassoService.transform(base, indices: selection, by: t))
+        applyOutline(t)
     }
 
     private func endMagnify() {
@@ -207,21 +259,22 @@ struct LassoOverlay: View {
         isRotating = true
         if rotateBase == nil {
             rotateBase = bridge.liveDrawing
+            outlineBase = selectionOutline
             rotateCenter = CGPoint(x: box.midX, y: box.midY)
             bridge.beginGesture()
         }
         guard let base = rotateBase else { return }
         let a = CGFloat(angle.radians)
-        bridge.preview(LassoService.transform(
-            base, indices: selection,
-            by: LassoService.rotationTransform(angle: a, around: rotateCenter)
-        ))
+        let t = LassoService.rotationTransform(angle: a, around: rotateCenter)
+        bridge.preview(LassoService.transform(base, indices: selection, by: t))
+        applyOutline(t)
     }
 
     /// 单指旋转手柄：按手柄当前位置与中心的夹角相对起始夹角换算。
     private func handleRotateHandle(_ value: DragGesture.Value, in box: CGRect) {
         if rotateBase == nil {
             rotateBase = bridge.liveDrawing
+            outlineBase = selectionOutline
             rotateCenter = CGPoint(x: box.midX, y: box.midY)
             rotateStartAngle = angleOf(point: value.startLocation, around: rotateCenter)
             bridge.beginGesture()
@@ -230,10 +283,9 @@ struct LassoOverlay: View {
         guard let base = rotateBase else { return }
         let current = angleOf(point: value.location, around: rotateCenter)
         let delta = current - rotateStartAngle
-        bridge.preview(LassoService.transform(
-            base, indices: selection,
-            by: LassoService.rotationTransform(angle: delta, around: rotateCenter)
-        ))
+        let t = LassoService.rotationTransform(angle: delta, around: rotateCenter)
+        bridge.preview(LassoService.transform(base, indices: selection, by: t))
+        applyOutline(t)
     }
 
     private func angleOf(point: CGPoint, around center: CGPoint) -> CGFloat {
@@ -258,6 +310,7 @@ struct LassoOverlay: View {
             toolbarButton(String(localized: "全选"), systemImage: "square.dashed") { selectAll() }
             toolbarButton(String(localized: "退出套索"), systemImage: "xmark.circle") {
                 selection = []
+                selectionOutline = []
                 close()
             }
         }
@@ -293,6 +346,7 @@ struct LassoOverlay: View {
         clipboard = LassoService.extract(currentDrawing(), indices: selection)
         bridge.commitExternal(LassoService.remove(currentDrawing(), indices: selection))
         selection = []
+        selectionOutline = []
         notify(String(localized: "已剪切"))
     }
 
@@ -311,6 +365,8 @@ struct LassoOverlay: View {
         let firstNew = base.strokes.count
         bridge.commitExternal(merged)
         selection = Set(firstNew..<merged.strokes.count)
+        // 粘贴后的对象是矩形平移结果，清空手绘轮廓回退到包围盒标记。
+        selectionOutline = []
         notify(String(localized: "已粘贴"))
     }
 
@@ -318,12 +374,15 @@ struct LassoOverlay: View {
         guard !selection.isEmpty else { notify(String(localized: "请先框选笔迹")); return }
         bridge.commitExternal(LassoService.remove(currentDrawing(), indices: selection))
         selection = []
+        selectionOutline = []
         notify(String(localized: "已删除选中笔迹"))
     }
 
     private func selectAll() {
         let count = currentDrawing().strokes.count
         selection = Set(0..<count)
+        // 全选无单一手绘轮廓，回退到整体包围盒标记。
+        selectionOutline = []
         notify(String(format: String(localized: "已选中 %d 笔"), count))
     }
 }
