@@ -12,6 +12,66 @@
         }
       }
     },
+    "A3": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A3"
+          }
+        }
+      }
+    },
+    "A4": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A4"
+          }
+        }
+      }
+    },
+    "A5": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A5"
+          }
+        }
+      }
+    },
+    "B5": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "B5"
+          }
+        }
+      }
+    },
+    "Legal": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Legal"
+          }
+        }
+      }
+    },
+    "Letter": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Letter"
+          }
+        }
+      }
+    },
     "NAS 上还没有备份": {
       "comment": "",
       "localizations": {
@@ -357,6 +417,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "删除后该备份将无法恢复，确定删除所选云端备份？"
+          }
+        }
+      }
+    },
+    "删除字体 %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除字体 %@"
           }
         }
       }
@@ -743,6 +813,16 @@
         }
       }
     },
+    "大小": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "大小"
+          }
+        }
+      }
+    },
     "失败 %d 本": {
       "comment": "",
       "localizations": {
@@ -796,6 +876,46 @@
         }
       }
     },
+    "字体": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "字体"
+          }
+        }
+      }
+    },
+    "字体导入失败，请确认是有效的 ttf/otf 文件": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "字体导入失败，请确认是有效的 ttf/otf 文件"
+          }
+        }
+      }
+    },
+    "字体已导入": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "字体已导入"
+          }
+        }
+      }
+    },
+    "字号": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "字号"
+          }
+        }
+      }
+    },
     "完成": {
       "comment": "",
       "localizations": {
@@ -814,6 +934,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "密码"
+          }
+        }
+      }
+    },
+    "对「方格」「点阵」纸型生效，数值越小格越密。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "对「方格」「点阵」纸型生效，数值越小格越密。"
+          }
+        }
+      }
+    },
+    "对「横线」「日程」「五线谱」纸型生效。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "对「横线」「日程」「五线谱」纸型生效。"
           }
         }
       }
@@ -862,6 +1002,16 @@
         }
       }
     },
+    "导入自定义字体（ttf/otf）": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导入自定义字体（ttf/otf）"
+          }
+        }
+      }
+    },
     "导出 PDF": {
       "comment": "",
       "localizations": {
@@ -869,6 +1019,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "导出 PDF"
+          }
+        }
+      }
+    },
+    "导出 PDF 尺寸：%.0f × %.0f pt": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导出 PDF 尺寸：%.0f × %.0f pt"
           }
         }
       }
@@ -944,6 +1104,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "尖锋"
+          }
+        }
+      }
+    },
+    "尺寸": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尺寸"
           }
         }
       }
@@ -1141,6 +1311,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "常用图案"
+          }
+        }
+      }
+    },
+    "应用": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用"
           }
         }
       }
@@ -1452,6 +1632,26 @@
         }
       }
     },
+    "文字": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文字"
+          }
+        }
+      }
+    },
+    "文字内容": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文字内容"
+          }
+        }
+      }
+    },
     "新增 %d 本": {
       "comment": "",
       "localizations": {
@@ -1514,6 +1714,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "方格"
+          }
+        }
+      }
+    },
+    "方格 / 点阵间距": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "方格 / 点阵间距"
+          }
+        }
+      }
+    },
+    "方格/点阵": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "方格/点阵"
           }
         }
       }
@@ -1753,6 +1973,26 @@
         }
       }
     },
+    "横格 / 行距": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "横格 / 行距"
+          }
+        }
+      }
+    },
+    "横格/行距": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "横格/行距"
+          }
+        }
+      }
+    },
     "横线": {
       "comment": "",
       "localizations": {
@@ -1928,6 +2168,16 @@
         }
       }
     },
+    "毛笔": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "毛笔"
+          }
+        }
+      }
+    },
     "没有可备份的笔记本": {
       "comment": "",
       "localizations": {
@@ -1979,6 +2229,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "添加"
+          }
+        }
+      }
+    },
+    "添加文字": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加文字"
           }
         }
       }
@@ -2056,6 +2316,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "爱心"
+          }
+        }
+      }
+    },
+    "版式与间距": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "版式与间距"
+          }
+        }
+      }
+    },
+    "版式已更新": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "版式已更新"
           }
         }
       }
@@ -2245,6 +2525,16 @@
         }
       }
     },
+    "管理已导入字体": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理已导入字体"
+          }
+        }
+      }
+    },
     "箭头": {
       "comment": "",
       "localizations": {
@@ -2278,6 +2568,16 @@
         }
       }
     },
+    "系统默认": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统默认"
+          }
+        }
+      }
+    },
     "纸型": {
       "comment": "",
       "localizations": {
@@ -2285,6 +2585,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "纸型"
+          }
+        }
+      }
+    },
+    "纸张尺寸": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "纸张尺寸"
           }
         }
       }
@@ -2317,6 +2627,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "给签名起个名称"
+          }
+        }
+      }
+    },
+    "编辑文字": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编辑文字"
           }
         }
       }
@@ -2592,6 +2912,16 @@
         }
       }
     },
+    "间距": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "间距"
+          }
+        }
+      }
+    },
     "页面": {
       "comment": "",
       "localizations": {
@@ -2609,6 +2939,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "预览"
+          }
+        }
+      }
+    },
+    "颜色": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "颜色"
           }
         }
       }

@@ -41,6 +41,9 @@
 		A10000280000000000000028 /* TemplateStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000280000000000000028 /* TemplateStore.swift */; };
 		A10000290000000000000029 /* CoverTemplateView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000290000000000000029 /* CoverTemplateView.swift */; };
 		A100002A000000000000002A /* TemplatePickerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200002A000000000000002A /* TemplatePickerSheet.swift */; };
+		A100002B000000000000002B /* TextStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200002B000000000000002B /* TextStore.swift */; };
+		A100002C000000000000002C /* TextOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200002C000000000000002C /* TextOverlayView.swift */; };
+		A100002D000000000000002D /* LayoutSettingsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200002D000000000000002D /* LayoutSettingsSheet.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -79,6 +82,9 @@
 		A20000280000000000000028 /* TemplateStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TemplateStore.swift; sourceTree = "<group>"; };
 		A20000290000000000000029 /* CoverTemplateView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoverTemplateView.swift; sourceTree = "<group>"; };
 		A200002A000000000000002A /* TemplatePickerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TemplatePickerSheet.swift; sourceTree = "<group>"; };
+		A200002B000000000000002B /* TextStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextStore.swift; sourceTree = "<group>"; };
+		A200002C000000000000002C /* TextOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextOverlayView.swift; sourceTree = "<group>"; };
+		A200002D000000000000002D /* LayoutSettingsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LayoutSettingsSheet.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -165,6 +171,8 @@
 				A2000026000000000000026 /* LassoOverlay.swift */,
 				A20000290000000000000029 /* CoverTemplateView.swift */,
 				A200002A000000000000002A /* TemplatePickerSheet.swift */,
+				A200002C000000000000002C /* TextOverlayView.swift */,
+				A200002D000000000000002D /* LayoutSettingsSheet.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -186,6 +194,7 @@
 				A2000023000000000000023 /* StickerStore.swift */,
 				A2000024000000000000024 /* LassoService.swift */,
 				A20000280000000000000028 /* TemplateStore.swift */,
+				A200002B000000000000002B /* TextStore.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -312,6 +321,9 @@
 			A10000280000000000000028 /* TemplateStore.swift in Sources */,
 			A10000290000000000000029 /* CoverTemplateView.swift in Sources */,
 			A100002A000000000000002A /* TemplatePickerSheet.swift in Sources */,
+			A100002B000000000000002B /* TextStore.swift in Sources */,
+			A100002C000000000000002C /* TextOverlayView.swift in Sources */,
+			A100002D000000000000002D /* LayoutSettingsSheet.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -381,7 +393,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				MARKETING_VERSION = 1.80;
+				MARKETING_VERSION = 1.90;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -404,7 +416,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				MARKETING_VERSION = 1.80;
+				MARKETING_VERSION = 1.90;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};

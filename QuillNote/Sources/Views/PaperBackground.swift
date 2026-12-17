@@ -3,6 +3,12 @@ import SwiftUI
 /// 正文纸型背景，纯 SwiftUI 绘制（无图片资源依赖）。画在画布下层。
 struct PaperBackground: View {
     let template: String
+    /// 网格/点阵间距（point）。
+    var gridSpacing: CGFloat = 40
+    /// 横格/日程行距（point）。
+    var lineSpacing: CGFloat = 44
+    /// 五线谱每组行距（point）。
+    var musicSpacing: CGFloat = 12
 
     var body: some View {
         GeometryReader { geo in
@@ -26,7 +32,7 @@ struct PaperBackground: View {
     private var gridColor: Color { Color.gray.opacity(0.28) }
 
     private func linedPaper(w: CGFloat, h: CGFloat) -> some View {
-        let spacing: CGFloat = 44
+        let spacing: CGFloat = max(20, lineSpacing)
         return Path { path in
             var y = spacing
             while y < h {
@@ -49,7 +55,7 @@ struct PaperBackground: View {
     }
 
     private func gridPaper(w: CGFloat, h: CGFloat) -> some View {
-        let spacing: CGFloat = 40
+        let spacing: CGFloat = max(16, gridSpacing)
         return Path { path in
             var x: CGFloat = 0
             while x <= w {
@@ -68,7 +74,7 @@ struct PaperBackground: View {
     }
 
     private func dotsPaper(w: CGFloat, h: CGFloat) -> some View {
-        let spacing: CGFloat = 36
+        let spacing: CGFloat = max(16, gridSpacing)
         return Path { path in
             var y = spacing
             while y < h {
@@ -84,8 +90,8 @@ struct PaperBackground: View {
     }
 
     private func musicPaper(w: CGFloat, h: CGFloat) -> some View {
-        let groupHeight: CGFloat = 120
-        let lineGap: CGFloat = 12
+        let lineGap: CGFloat = max(6, musicSpacing)
+        let groupHeight: CGFloat = lineGap * 10
         return Path { path in
             var top: CGFloat = 40
             while top + lineGap * 4 < h {
@@ -101,7 +107,7 @@ struct PaperBackground: View {
     }
 
     private func agendaPaper(w: CGFloat, h: CGFloat) -> some View {
-        let rowHeight: CGFloat = 60
+        let rowHeight: CGFloat = max(36, lineSpacing)
         return ZStack(alignment: .leading) {
             Path { path in
                 var y = rowHeight

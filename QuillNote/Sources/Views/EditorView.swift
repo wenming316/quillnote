@@ -17,6 +17,7 @@ struct EditorView: View {
     @State private var showPageList = false
     @State private var showTemplatePicker = false
     @State private var showTemplateGallery = false
+    @State private var showLayoutSheet = false
     @State private var showDocumentImporter = false
     @State private var showImageImporter = false
     @State private var photoItem: PhotosPickerItem?
@@ -33,6 +34,13 @@ struct EditorView: View {
     @State private var showStickerLibrary = false
     @State private var notice: String?
     @StateObject private var stickerStore = StickerStore()
+
+    // 文字层
+    @State private var textMode = false
+    @State private var editingText: TextAnnotation?
+    @State private var pendingNewText: TextAnnotation?
+    @StateObject private var textStore = TextStore(directory: .temporaryDirectory)
+    @StateObject private var fontStore = FontStore()
 
     private var inkStore: InkStore {
         InkStore(directory: self.library.directory(for: self.notebookID))
@@ -73,6 +81,9 @@ struct EditorView: View {
                     Button { self.showStickerLibrary = true } label: {
                         Label(String(localized: "图案与签名"), systemImage: "star.square")
                     }
+                    Button { self.addText() } label: {
+                        Label(String(localized: "添加文字"), systemImage: "text.bubble")
+                    }
                     Divider()
                     Button { self.exportPDF() } label: {
                         Label(String(localized: "导出 PDF"), systemImage: "square.and.arrow.up")
@@ -92,6 +103,9 @@ struct EditorView: View {
                     Button { self.showTemplatePicker = true } label: {
                         Label(String(localized: "更换正文纸型"), systemImage: "grid")
                     }
+                    Button { self.showLayoutSheet = true } label: {
+                        Label(String(localized: "版式与间距"), systemImage: "ruler")
+                    }
                     Button { self.showTemplateGallery = true } label: {
                         Label(String(localized: "套用整套模板"), systemImage: "paintbrush.fill")
                     }
@@ -99,6 +113,12 @@ struct EditorView: View {
                     Image(systemName: "grid")
                 }
                 .accessibilityLabel(String(localized: "模板"))
+
+                Button { self.toggleTextMode() } label: {
+                    Image(systemName: self.textMode ? "text.bubble.fill" : "text.bubble")
+                        .foregroundStyle(self.textMode ? Color.accentColor : Color.primary)
+                }
+                .accessibilityLabel(String(localized: "文字"))
 
                 Button { self.showPageList = true } label: {
                     Image(systemName: "rectangle.stack")
@@ -120,6 +140,36 @@ struct EditorView: View {
         .sheet(isPresented: self.$showTemplateGallery) {
             TemplateGalleryView { chosen in
                 self.applyTemplate(chosen)
+            }
+        }
+        .sheet(item: self.$editingText) { item in
+            TextEditorSheet(
+                draft: item,
+                isNew: false,
+                onSave: { updated in self.textStore.update(updated) },
+                onDelete: { id in self.textStore.remove(id: id) }
+            )
+            .environmentObject(self.fontStore)
+        }
+        .sheet(isPresented: .init(
+            get: { self.pendingNewText != nil },
+            set: { if !$0 { self.pendingNewText = nil } }
+        )) {
+            if let draft = self.pendingNewText {
+                TextEditorSheet(
+                    draft: draft,
+                    isNew: true,
+                    onSave: { newItem in self.textStore.add(newItem) },
+                    onDelete: nil
+                )
+                .environmentObject(self.fontStore)
+            }
+        }
+        .sheet(isPresented: self.$showLayoutSheet) {
+            if let nb = self.notebook {
+                LayoutSettingsSheet(notebook: nb) { paperSize, grid, line in
+                    self.applyLayout(paperSize: paperSize, gridSpacing: grid, lineSpacing: line)
+                }
             }
         }
         // 图案库 / 手写签名库。
@@ -209,7 +259,10 @@ struct EditorView: View {
                 ActivityView(items: [url]) { self.shareURL = nil }
             }
         }
-        .onAppear { self.load() }
+        .onAppear {
+            self.textStore.rebind(directory: self.library.directory(for: self.notebookID))
+            self.load()
+        }
     }
 
     @ViewBuilder
@@ -218,7 +271,10 @@ struct EditorView: View {
             ZStack(alignment: .topLeading) {
                 // 空白页用纸型背景；文档/图片页渲染素材图。批注层不变，走同一套稳定逻辑。
                 if page.kind == .blank {
-                    PaperBackground(template: nb.pageTemplate)
+                    PaperBackground(template: nb.pageTemplate,
+                                    gridSpacing: CGFloat(nb.gridSpacing),
+                                    lineSpacing: CGFloat(nb.lineSpacing),
+                                    musicSpacing: CGFloat(nb.lineSpacing) / 4)
                 } else {
                     AssetPageBackground(page: page, store: self.documentStore)
                         .id(page.id)
@@ -250,6 +306,17 @@ struct EditorView: View {
                         clipboard: self.$lassoClipboard,
                         close: { self.lassoActive = false },
                         notify: { msg in self.notice = msg }
+                    )
+                    .id(page.id)
+                }
+
+                // 文字层：文字模式下叠加文字对象，可拖动/点按编辑。
+                if self.textMode && !self.lassoActive {
+                    TextOverlayView(
+                        pageID: page.id,
+                        store: self.textStore,
+                        textMode: true,
+                        onRequestEdit: { item in self.editingText = item }
                     )
                     .id(page.id)
                 }
@@ -330,15 +397,45 @@ struct EditorView: View {
         self.showTemplatePicker = false
     }
 
-    /// 套用整套模板：一次性更新封面样式、配色与正文纸型。
+    /// 套用整套模板：一次性更新封面样式、配色与正文纸型（含版式间距）。
     private func applyTemplate(_ tpl: NotebookTemplate) {
         guard var nb = self.notebook else { return }
         nb.coverTemplate = tpl.cover
         nb.coverPalette = tpl.palette
         nb.pageTemplate = tpl.page
+        nb.paperSize = tpl.paperSize
+        nb.gridSpacing = tpl.gridSpacing
+        nb.lineSpacing = tpl.lineSpacing
         self.library.update(nb)
         self.showTemplateGallery = false
         self.notice = String(format: String(localized: "已套用模板「%@」"), tpl.name)
+    }
+
+    /// 切换文字模式：与套索互斥，进入文字模式时退出套索。
+    private func toggleTextMode() {
+        self.textMode.toggle()
+        if self.textMode {
+            self.lassoActive = false
+            self.lassoSelection = []
+        }
+    }
+
+    /// 新建文字：在当前页中央放一个空文字对象草案，交给编辑面板。
+    private func addText() {
+        self.textMode = true
+        self.lassoActive = false
+        self.pendingNewText = TextAnnotation(pageID: self.currentPage?.id ?? UUID())
+    }
+
+    /// 应用版式设置（纸张尺寸 + 网格/横格间距）。
+    private func applyLayout(paperSize: PaperSize, gridSpacing: Int, lineSpacing: Int) {
+        guard var nb = self.notebook else { return }
+        nb.paperSize = paperSize.rawValue
+        nb.gridSpacing = gridSpacing
+        nb.lineSpacing = lineSpacing
+        self.library.update(nb)
+        self.showLayoutSheet = false
+        self.notice = String(localized: "版式已更新")
     }
 
     /// 切换套索模式：开启时清除选中、阻止翻页误触。
@@ -391,7 +488,8 @@ struct EditorView: View {
             let result: Result<URL, Error>
             do {
                 result = .success(try NotebookExporter.export(notebook: nb, inkStore: ink,
-                                                              documentStore: docs))
+                                                              documentStore: docs,
+                                                              textStore: self.textStore))
             } catch {
                 result = .failure(error)
             }

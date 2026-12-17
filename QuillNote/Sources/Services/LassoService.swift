@@ -110,4 +110,12 @@ enum LassoService {
         t = t.concatenating(CGAffineTransform(translationX: center.x, y: center.y))
         return t
     }
+
+    /// 以某中心点旋转的变换（弧度，正为顺时针）。
+    static func rotationTransform(angle: CGFloat, around center: CGPoint) -> CGAffineTransform {
+        var t = CGAffineTransform(translationX: -center.x, y: -center.y)
+        t = t.concatenating(CGAffineTransform(rotationAngle: angle))
+        t = t.concatenating(CGAffineTransform(translationX: center.x, y: center.y))
+        return t
+    }
 }

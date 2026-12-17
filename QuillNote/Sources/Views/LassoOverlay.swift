@@ -21,6 +21,11 @@ struct LassoOverlay: View {
     @State private var magnifyBase: PKDrawing?
     @State private var magnifyCenter: CGPoint = .zero
     @State private var isMagnifying = false
+    // 旋转：手柄拖拽按与中心夹角换算，双指 RotationGesture 走累积角度。
+    @State private var rotateBase: PKDrawing?
+    @State private var rotateCenter: CGPoint = .zero
+    @State private var rotateStartAngle: CGFloat = 0
+    @State private var isRotating = false
 
     private var selectedBounds: CGRect? {
         LassoService.bounds(bridge.liveDrawing, indices: selection)
@@ -36,7 +41,7 @@ struct LassoOverlay: View {
                         DragGesture(minimumDistance: 4)
                             .onChanged { value in
                                 // 双指捏合缩放时不画套索，避免与 MagnificationGesture 冲突。
-                                guard !self.isMagnifying else { return }
+                                guard !self.isMagnifying, !self.isRotating else { return }
                                 if self.isDrawingLasso {
                                     self.lassoPoints.append(value.location)
                                 } else {
@@ -45,7 +50,7 @@ struct LassoOverlay: View {
                                 }
                             }
                             .onEnded { value in
-                                if self.isMagnifying { return }
+                                if self.isMagnifying || self.isRotating { return }
                                 self.isDrawingLasso = false
                                 let pts = self.lassoPoints.isEmpty ? [value.location] : self.lassoPoints
                                 self.lassoPoints = []
@@ -80,7 +85,7 @@ struct LassoOverlay: View {
                         .gesture(
                             DragGesture()
                                 .onChanged { value in
-                                    guard !self.isMagnifying else { return }
+                                    guard !self.isMagnifying, !self.isRotating else { return }
                                     self.handleMoveChanged(value, in: box)
                                 }
                                 .onEnded { _ in self.endGesture() }
@@ -90,6 +95,12 @@ struct LassoOverlay: View {
                             MagnificationGesture()
                                 .onChanged { value in self.handleMagnify(value, in: box) }
                                 .onEnded { _ in self.endMagnify() }
+                        )
+                        // 双指旋转（与缩放可同时识别）。
+                        .simultaneousGesture(
+                            RotationGesture()
+                                .onChanged { angle in self.handleRotate(angle, in: box) }
+                                .onEnded { _ in self.endRotate() }
                         )
 
                     // 右下角缩放手柄（单指备用）。
@@ -103,6 +114,19 @@ struct LassoOverlay: View {
                                     self.handleScaleChanged(value, in: box)
                                 }
                                 .onEnded { _ in self.endGesture() }
+                        )
+
+                    // 顶部中间旋转手柄（单指拖拽旋转）。
+                    Image(systemName: "rotate.right")
+                        .font(.system(size: 18))
+                        .foregroundStyle(Color.accentColor)
+                        .position(x: box.midX, y: box.minY - 20)
+                        .gesture(
+                            DragGesture()
+                                .onChanged { value in
+                                    self.handleRotateHandle(value, in: box)
+                                }
+                                .onEnded { _ in self.endRotate() }
                         )
                 }
             }
@@ -168,12 +192,58 @@ struct LassoOverlay: View {
     }
 
     private func endGesture() {
-        // 捏合缩放由 endMagnify 独立收尾，避免移动手势 onEnded 提前结束历史记录。
-        guard !isMagnifying else { return }
+        // 捏合缩放/旋转由各自 end 独立收尾，避免移动手势 onEnded 提前结束历史记录。
+        guard !isMagnifying, !isRotating else { return }
         if gestureBase != nil {
             bridge.endGesture()
             gestureBase = nil
         }
+    }
+
+    // MARK: - 旋转
+
+    /// 双指旋转：value 为相对手势起点的累积角度。
+    private func handleRotate(_ angle: Angle, in box: CGRect) {
+        isRotating = true
+        if rotateBase == nil {
+            rotateBase = bridge.liveDrawing
+            rotateCenter = CGPoint(x: box.midX, y: box.midY)
+            bridge.beginGesture()
+        }
+        guard let base = rotateBase else { return }
+        let a = CGFloat(angle.radians)
+        bridge.preview(LassoService.transform(
+            base, indices: selection,
+            by: LassoService.rotationTransform(angle: a, around: rotateCenter)
+        ))
+    }
+
+    /// 单指旋转手柄：按手柄当前位置与中心的夹角相对起始夹角换算。
+    private func handleRotateHandle(_ value: DragGesture.Value, in box: CGRect) {
+        if rotateBase == nil {
+            rotateBase = bridge.liveDrawing
+            rotateCenter = CGPoint(x: box.midX, y: box.midY)
+            rotateStartAngle = angleOf(point: value.startLocation, around: rotateCenter)
+            bridge.beginGesture()
+        }
+        isRotating = true
+        guard let base = rotateBase else { return }
+        let current = angleOf(point: value.location, around: rotateCenter)
+        let delta = current - rotateStartAngle
+        bridge.preview(LassoService.transform(
+            base, indices: selection,
+            by: LassoService.rotationTransform(angle: delta, around: rotateCenter)
+        ))
+    }
+
+    private func angleOf(point: CGPoint, around center: CGPoint) -> CGFloat {
+        atan2(point.y - center.y, point.x - center.x)
+    }
+
+    private func endRotate() {
+        if rotateBase != nil { bridge.endGesture() }
+        rotateBase = nil
+        isRotating = false
     }
 
     // MARK: - 操作条

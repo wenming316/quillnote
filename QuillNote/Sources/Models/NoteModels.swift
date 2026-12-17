@@ -1,4 +1,35 @@
 import Foundation
+import CoreGraphics
+
+/// 常用纸张尺寸（导出 PDF 页面大小 + 版式基准）。
+enum PaperSize: String, CaseIterable, Identifiable {
+    case a3, a4, a5, b5, letter, legal
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .a3: return String(localized: "A3")
+        case .a4: return String(localized: "A4")
+        case .a5: return String(localized: "A5")
+        case .b5: return String(localized: "B5")
+        case .letter: return String(localized: "Letter")
+        case .legal: return String(localized: "Legal")
+        }
+    }
+
+    /// PDF 页面尺寸（72dpi 下的 point）。
+    var pointSize: CGSize {
+        switch self {
+        case .a3:    return CGSize(width: 841.89, height: 1190.55)
+        case .a4:    return CGSize(width: 595.28, height: 841.89)
+        case .a5:    return CGSize(width: 419.53, height: 595.28)
+        case .b5:    return CGSize(width: 498.90, height: 708.66)
+        case .letter: return CGSize(width: 612, height: 792)
+        case .legal:  return CGSize(width: 612, height: 1008)
+        }
+    }
+}
 
 /// 一本笔记本。磁盘上是一个目录：根目录/<id>/，内含 notebook.json + 各页资源。
 struct Notebook: Codable, Identifiable, Equatable {
@@ -12,6 +43,12 @@ struct Notebook: Codable, Identifiable, Equatable {
     var coverPalette: String
     /// 正文纸型模板（如 "blank"、"lined"、"grid"、"dots"）。
     var pageTemplate: String
+    /// 纸张尺寸（PaperSize.rawValue，默认 a4）。旧数据缺省 a4。
+    var paperSize: String
+    /// 网格/点阵间距（point），默认 40；仅对 grid/dots 生效。
+    var gridSpacing: Int
+    /// 横格/日程行距（point），默认 44；仅对 lined/agenda/music 生效。
+    var lineSpacing: Int
     /// 软删除时间；nil 表示在书架，非 nil 表示在回收站。
     var deletedAt: Date?
     /// 所属文件夹名；nil/空 表示未归档（在“全部笔记”）。
@@ -20,7 +57,9 @@ struct Notebook: Codable, Identifiable, Equatable {
     var pages: [Page]
 
     init(id: UUID = UUID(), title: String = "", coverTemplate: String = "classic",
-         coverPalette: String = "navy", pageTemplate: String = "lined", folder: String? = nil) {
+         coverPalette: String = "navy", pageTemplate: String = "lined",
+         paperSize: String = "a4", gridSpacing: Int = 40, lineSpacing: Int = 44,
+         folder: String? = nil) {
         self.id = id
         self.title = title.isEmpty ? String(localized: "未命名笔记本") : title
         self.createdAt = Date()
@@ -28,6 +67,9 @@ struct Notebook: Codable, Identifiable, Equatable {
         self.coverTemplate = coverTemplate
         self.coverPalette = coverPalette
         self.pageTemplate = pageTemplate
+        self.paperSize = paperSize
+        self.gridSpacing = gridSpacing
+        self.lineSpacing = lineSpacing
         self.deletedAt = nil
         self.folder = folder
         self.pages = []
@@ -35,7 +77,8 @@ struct Notebook: Codable, Identifiable, Equatable {
 
     /// 兼容旧数据：旧 notebook.json 没有 folder 字段时按 nil 解码，避免整个资料库读取失败。
     enum CodingKeys: String, CodingKey {
-        case id, title, createdAt, modifiedAt, coverTemplate, coverPalette, pageTemplate, deletedAt, folder, pages
+        case id, title, createdAt, modifiedAt, coverTemplate, coverPalette, pageTemplate,
+             paperSize, gridSpacing, lineSpacing, deletedAt, folder, pages
     }
 
     init(from decoder: Decoder) throws {
@@ -47,6 +90,9 @@ struct Notebook: Codable, Identifiable, Equatable {
         coverTemplate = try c.decodeIfPresent(String.self, forKey: .coverTemplate) ?? "classic"
         coverPalette = try c.decodeIfPresent(String.self, forKey: .coverPalette) ?? "navy"
         pageTemplate = try c.decodeIfPresent(String.self, forKey: .pageTemplate) ?? "lined"
+        paperSize = try c.decodeIfPresent(String.self, forKey: .paperSize) ?? "a4"
+        gridSpacing = try c.decodeIfPresent(Int.self, forKey: .gridSpacing) ?? 40
+        lineSpacing = try c.decodeIfPresent(Int.self, forKey: .lineSpacing) ?? 44
         deletedAt = try c.decodeIfPresent(Date.self, forKey: .deletedAt)
         folder = try c.decodeIfPresent(String.self, forKey: .folder)
         pages = try c.decodeIfPresent([Page].self, forKey: .pages) ?? []

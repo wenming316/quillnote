@@ -43,9 +43,13 @@ final class TemplateStore: ObservableObject {
 
     /// 新增自定义模板，返回落库后的实例（含生成的 id）。
     @discardableResult
-    func add(name: String, cover: String, palette: String, page: String) -> NotebookTemplate {
+    func add(name: String, cover: String, palette: String, page: String,
+             paperSize: String = "a4", gridSpacing: Int = 40,
+             lineSpacing: Int = 44) -> NotebookTemplate {
         let tpl = NotebookTemplate(id: UUID().uuidString, name: name, cover: cover,
-                                   palette: palette, page: page, builtin: false)
+                                   palette: palette, page: page, paperSize: paperSize,
+                                   gridSpacing: gridSpacing, lineSpacing: lineSpacing,
+                                   builtin: false)
         customTemplates.append(tpl)
         persist()
         return tpl

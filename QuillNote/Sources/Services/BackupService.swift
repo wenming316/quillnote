@@ -63,27 +63,48 @@ enum BackupService {
         }
     }
 
-    /// 笔记本的备份标识：id + 修改时间（毫秒）。
+    /// 笔记本的备份标识：id + 修改时间（毫秒）+ 标题（用于文件名可读缩写）。
     struct NoteStamp: Sendable, Equatable {
         let id: UUID
         let modifiedMs: Int64
+        var title: String = ""
     }
 
     // MARK: - 文件名（纯 ASCII）
 
-    /// qn-<uuid>-<毫秒时间戳>.qnbk —— 全 ASCII，规避 WebDAV 中文路径重复编码导致下载失败。
-    static func backupFileName(id: UUID, modifiedMs: Int64) -> String {
-        "qn-\(id.uuidString)-\(modifiedMs).\(fileExtension)"
+    /// 由标题生成 ASCII 可读缩写：中文经 toLatin 转拼音后取各词首字母。
+    /// 例如「我的笔记」→「wdbj」，「Meeting Notes」→「mn」。纯 ASCII 安全，规避 WebDAV 中文路径编码问题。
+    static func slug(for title: String) -> String {
+        let latin = title.applyingTransform(.toLatin, reverse: false) ?? title
+        let words = latin.split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+        let initials = words.compactMap { $0.first }.map { String($0) }.joined()
+        let cleaned = initials.filter { $0.isLetter || $0.isNumber }
+        return String(cleaned.prefix(12)).lowercased()
     }
 
-    /// 解析备份文件名，取出 id 与修改时间戳。
+    /// qn-<slug>-<uuid>-<毫秒时间戳>.qnbk —— 全 ASCII，slug 为标题缩写，便于辨认对应笔记。
+    /// title 为空时退化为旧格式 qn-<uuid>-<ms>.qnbk。
+    static func backupFileName(id: UUID, modifiedMs: Int64, title: String = "") -> String {
+        let s = slug(for: title)
+        if s.isEmpty {
+            return "qn-\(id.uuidString)-\(modifiedMs).\(fileExtension)"
+        }
+        return "qn-\(s)-\(id.uuidString)-\(modifiedMs).\(fileExtension)"
+    }
+
+    /// 解析备份文件名，取出 id、修改时间戳（兼容有无 slug 的新旧格式）。
     static func parse(fileName: String) -> NoteStamp? {
         guard fileName.hasPrefix("qn-"), fileName.hasSuffix(".\(fileExtension)") else { return nil }
-        let core = String(fileName.dropFirst(3).dropLast(fileExtension.count + 1)) // "<uuid>-<ms>"
-        guard let dash = core.lastIndex(of: "-") else { return nil }
-        let uuidStr = String(core[..<dash])
-        let msStr = String(core[core.index(after: dash)...])
-        guard let id = UUID(uuidString: uuidStr), let ms = Int64(msStr) else { return nil }
+        let core = String(fileName.dropFirst(3).dropLast(fileExtension.count + 1))
+        // 最后一段是毫秒时间戳。
+        guard let lastDash = core.lastIndex(of: "-") else { return nil }
+        let msStr = String(core[core.index(after: lastDash)...])
+        guard let ms = Int64(msStr) else { return nil }
+        let head = String(core[..<lastDash])
+        // uuid 固定 36 字符，位于 head 末尾；其前的可选部分为 slug。
+        guard head.count >= 36 else { return nil }
+        let uuidStr = String(head.suffix(36))
+        guard let id = UUID(uuidString: uuidStr) else { return nil }
         return NoteStamp(id: id, modifiedMs: ms)
     }
 
@@ -108,7 +129,7 @@ enum BackupService {
             let manifest = sub.appendingPathComponent("notebook.json")
             guard let data = try? Data(contentsOf: manifest),
                   let note = try? decoder.decode(Notebook.self, from: data) else { continue }
-            result.append(NoteStamp(id: id, modifiedMs: ms(note.modifiedAt)))
+            result.append(NoteStamp(id: id, modifiedMs: ms(note.modifiedAt), title: note.title))
         }
         return result
     }
@@ -225,7 +246,7 @@ enum BackupService {
 
         var s = Summary()
         for note in locals {
-            let name = backupFileName(id: note.id, modifiedMs: note.modifiedMs)
+            let name = backupFileName(id: note.id, modifiedMs: note.modifiedMs, title: note.title)
             if remoteNames.contains(name) {
                 s.skipped += 1
                 continue

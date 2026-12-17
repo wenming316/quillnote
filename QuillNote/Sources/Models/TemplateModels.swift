@@ -63,25 +63,66 @@ struct NotebookTemplate: Codable, Identifiable, Equatable {
     var cover: String    // CoverTemplate.rawValue
     var palette: String  // CoverPalette.rawValue
     var page: String     // PageTemplate.rawValue
+    var paperSize: String
+    var gridSpacing: Int
+    var lineSpacing: Int
     var builtin: Bool
 
     var coverStyle: CoverTemplate { CoverTemplate(rawValue: cover) ?? .classic }
     var coverPalette: CoverPalette { CoverPalette(rawValue: palette) ?? .navy }
     var pageStyle: PageTemplate { PageTemplate(rawValue: page) ?? .lined }
+    var paper: PaperSize { PaperSize(rawValue: paperSize) ?? .a4 }
+
+    /// 兼容旧模板（无版式字段）解码。
+    enum CodingKeys: String, CodingKey {
+        case id, name, cover, palette, page, paperSize, gridSpacing, lineSpacing, builtin
+    }
+
+    init(id: String, name: String, cover: String, palette: String, page: String,
+         paperSize: String = "a4", gridSpacing: Int = 40, lineSpacing: Int = 44,
+         builtin: Bool) {
+        self.id = id
+        self.name = name
+        self.cover = cover
+        self.palette = palette
+        self.page = page
+        self.paperSize = paperSize
+        self.gridSpacing = gridSpacing
+        self.lineSpacing = lineSpacing
+        self.builtin = builtin
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        cover = try c.decode(String.self, forKey: .cover)
+        palette = try c.decode(String.self, forKey: .palette)
+        page = try c.decode(String.self, forKey: .page)
+        paperSize = try c.decodeIfPresent(String.self, forKey: .paperSize) ?? "a4"
+        gridSpacing = try c.decodeIfPresent(Int.self, forKey: .gridSpacing) ?? 40
+        lineSpacing = try c.decodeIfPresent(Int.self, forKey: .lineSpacing) ?? 44
+        builtin = try c.decodeIfPresent(Bool.self, forKey: .builtin) ?? false
+    }
 
     /// 六套常用格式模板，覆盖四种封面与六种正文纸型。
     static let builtins: [NotebookTemplate] = [
         NotebookTemplate(id: "builtin-1", name: String(localized: "经典学习"),
-                         cover: "classic", palette: "navy", page: "lined", builtin: true),
+                         cover: "classic", palette: "navy", page: "lined",
+                         lineSpacing: 44, builtin: true),
         NotebookTemplate(id: "builtin-2", name: String(localized: "商务简约"),
                          cover: "minimal", palette: "slate", page: "blank", builtin: true),
         NotebookTemplate(id: "builtin-3", name: String(localized: "手账方格"),
-                         cover: "leather", palette: "amber", page: "grid", builtin: true),
+                         cover: "leather", palette: "amber", page: "grid",
+                         gridSpacing: 40, builtin: true),
         NotebookTemplate(id: "builtin-4", name: String(localized: "子弹笔记"),
-                         cover: "linen", palette: "forest", page: "dots", builtin: true),
+                         cover: "linen", palette: "forest", page: "dots",
+                         gridSpacing: 36, builtin: true),
         NotebookTemplate(id: "builtin-5", name: String(localized: "乐谱本"),
-                         cover: "classic", palette: "plum", page: "music", builtin: true),
+                         cover: "classic", palette: "plum", page: "music",
+                         lineSpacing: 48, builtin: true),
         NotebookTemplate(id: "builtin-6", name: String(localized: "日程规划"),
-                         cover: "minimal", palette: "crimson", page: "agenda", builtin: true)
+                         cover: "minimal", palette: "crimson", page: "agenda",
+                         lineSpacing: 60, builtin: true)
     ]
 }

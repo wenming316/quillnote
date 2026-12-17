@@ -9,6 +9,8 @@ import UniformTypeIdentifiers
 struct DocumentPickerView: UIViewControllerRepresentable {
     let onPick: (URL) -> Void
     let onCancel: () -> Void
+    /// 可选自定义类型；nil 用默认集合（文档/文本/数据）。字体导入可传 [.data]。
+    var types: [UTType]? = nil
 
     /// public.data 覆盖所有普通文档（含 pdf/txt/docx/doc/图片），
     /// 不再依赖动态 UTType 声明。
@@ -20,7 +22,7 @@ struct DocumentPickerView: UIViewControllerRepresentable {
 
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
         let vc = UIDocumentPickerViewController(
-            forOpeningContentTypes: Self.contentTypes,
+            forOpeningContentTypes: types ?? Self.contentTypes,
             asCopy: true
         )
         vc.delegate = context.coordinator

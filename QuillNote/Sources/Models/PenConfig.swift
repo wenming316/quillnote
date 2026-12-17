@@ -9,6 +9,7 @@ struct PenConfig: Equatable {
     enum Kind: String, CaseIterable, Identifiable {
         case pencil   // 铅笔
         case pen      // 钢笔
+        case brush    // 毛笔
         case marker   // 软笔 / 荧光笔
         case eraser   // 橡皮
 
@@ -17,6 +18,7 @@ struct PenConfig: Equatable {
             switch self {
             case .pencil: return String(localized: "铅笔")
             case .pen:    return String(localized: "钢笔")
+            case .brush:  return String(localized: "毛笔")
             case .marker: return String(localized: "软笔")
             case .eraser: return String(localized: "橡皮")
             }
@@ -25,6 +27,7 @@ struct PenConfig: Equatable {
             switch self {
             case .pencil: return "pencil"
             case .pen:    return "pencil.tip"      // pen.nib 是 iOS17 符号，16.6 上为空白
+            case .brush:  return "paintbrush"
             case .marker: return "highlighter"
             case .eraser: return "eraser"
             }
@@ -98,18 +101,27 @@ struct PenConfig: Equatable {
         // 压感开启：按笔类别选原生压感笔
         let inkType: PKInkingTool.InkType
         let color: UIColor
+        let toolWidth: CGFloat
         switch kind {
         case .pencil:
             inkType = .pencil
             color = uiColor
+            toolWidth = baseWidth
         case .marker:
             inkType = .marker
             color = uiColor.withAlphaComponent(0.55)
+            toolWidth = baseWidth
+        case .brush:
+            // 毛笔：用压感 pen + 半透明墨色 + 更宽笔锋，模拟提按浓淡与铺毫。
+            inkType = .pen
+            color = uiColor.withAlphaComponent(0.82)
+            toolWidth = baseWidth * 1.6
         default: // .pen
             inkType = .pen
             color = uiColor
+            toolWidth = baseWidth
         }
-        return PKInkingTool(inkType, color: color, width: baseWidth)
+        return PKInkingTool(inkType, color: color, width: toolWidth)
     }
 }
 

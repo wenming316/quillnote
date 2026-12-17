@@ -25,7 +25,7 @@ enum NotebookExporter {
 
     /// 导出整本到临时目录下的 PDF，返回文件 URL。
     static func export(notebook: Notebook, inkStore: InkStore,
-                       documentStore: DocumentStore) throws -> URL {
+                       documentStore: DocumentStore, textStore: TextStore? = nil) throws -> URL {
         guard !notebook.pages.isEmpty else { throw ExportError.empty }
 
         let format = UIGraphicsPDFRendererFormat()
@@ -33,7 +33,9 @@ enum NotebookExporter {
             kCGPDFContextTitle as String: notebook.title,
             kCGPDFContextCreator as String: "羽笔记 QuillNote"
         ]
-        let pageRect = CGRect(origin: .zero, size: paperSize)
+        // 按笔记本所选纸张尺寸输出 PDF（A3/A4/A5/B5/Letter/Legal）。
+        let sheet = PaperSize(rawValue: notebook.paperSize) ?? .a4
+        let pageRect = CGRect(origin: .zero, size: sheet.pointSize)
         let renderer = UIGraphicsPDFRenderer(bounds: pageRect, format: format)
 
         let fileName = safeFileName(notebook.title) + ".pdf"
@@ -62,7 +64,7 @@ enum NotebookExporter {
                 let composite = compositeImage(
                     for: page, notebook: notebook,
                     inkStore: inkStore, documentStore: documentStore,
-                    canvasRect: canvasRect
+                    textStore: textStore, canvasRect: canvasRect
                 )
 
                 // 3) 等比居中放入 A4 页面。
@@ -78,7 +80,7 @@ enum NotebookExporter {
     /// 合成单页：白底 + 底图/纸型 + 笔迹（笔迹坐标与画布坐标 1:1）。
     private static func compositeImage(for page: Page, notebook: Notebook,
                                        inkStore: InkStore, documentStore: DocumentStore,
-                                       canvasRect: CGRect) -> UIImage {
+                                       textStore: TextStore?, canvasRect: CGRect) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         format.opaque = true
         format.scale = 2
@@ -93,10 +95,30 @@ enum NotebookExporter {
             // 底图
             switch page.kind {
             case .blank:
-                drawPaper(notebook.pageTemplate, in: canvasRect, context: cg)
+                drawPaper(notebook.pageTemplate, in: canvasRect, context: cg,
+                          gridSpacing: CGFloat(notebook.gridSpacing),
+                          lineSpacing: CGFloat(notebook.lineSpacing))
             case .document, .image:
                 if let bg = documentStore.backgroundImage(for: page) {
                     bg.draw(in: aspectFit(bg.size, in: canvasRect))
+                }
+            }
+
+            // 文字对象：按归一化坐标绘制（在笔迹下层）。
+            if let textStore {
+                for item in textStore.items(for: page.id) where !item.text.isEmpty {
+                    let size = CGFloat(max(8, min(96, item.fontSize)))
+                    let font: UIFont = item.fontName == "system"
+                        ? UIFont.systemFont(ofSize: size)
+                        : (UIFont(name: item.fontName, size: size) ?? UIFont.systemFont(ofSize: size))
+                    let color = UIColor(hex: item.colorHex) ?? .black
+                    let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
+                    let textW = max(60, canvasRect.width * CGFloat(item.width))
+                    let origin = CGPoint(x: canvasRect.width * CGFloat(item.x) - textW / 2,
+                                         y: canvasRect.height * CGFloat(item.y) - size)
+                    let box = CGRect(x: origin.x, y: origin.y, width: textW,
+                                     height: canvasRect.height - max(0, origin.y))
+                    (item.text as NSString).draw(in: box, with: attrs)
                 }
             }
 
@@ -118,18 +140,21 @@ enum NotebookExporter {
         return CGRect(x: rect.midX - w / 2, y: rect.midY - h / 2, width: w, height: h)
     }
 
-    /// 用 CoreGraphics 复刻 PaperBackground 的纸型线条。
-    private static func drawPaper(_ template: String, in rect: CGRect, context cg: CGContext) {
+    /// 用 CoreGraphics 复刻 PaperBackground 的纸型线条（间距参数化）。
+    private static func drawPaper(_ template: String, in rect: CGRect, context cg: CGContext,
+                                  gridSpacing: CGFloat, lineSpacing: CGFloat) {
         let lineColor = UIColor.blue.withAlphaComponent(0.22).cgColor
         let gridColor = UIColor.gray.withAlphaComponent(0.28).cgColor
         let w = rect.width, h = rect.height
+        let grid = max(16, gridSpacing)
+        let line = max(20, lineSpacing)
 
         switch template {
         case "lined":
             cg.setStrokeColor(lineColor); cg.setLineWidth(1)
-            var y: CGFloat = 44
+            var y: CGFloat = line
             while y < h {
-                cg.move(to: CGPoint(x: 0, y: y)); cg.addLine(to: CGPoint(x: w, y: y)); y += 44
+                cg.move(to: CGPoint(x: 0, y: y)); cg.addLine(to: CGPoint(x: w, y: y)); y += line
             }
             cg.strokePath()
             cg.setStrokeColor(UIColor.red.withAlphaComponent(0.22).cgColor)
@@ -138,36 +163,42 @@ enum NotebookExporter {
         case "grid":
             cg.setStrokeColor(gridColor); cg.setLineWidth(0.8)
             var x: CGFloat = 0
-            while x <= w { cg.move(to: CGPoint(x: x, y: 0)); cg.addLine(to: CGPoint(x: x, y: h)); x += 40 }
+            while x <= w { cg.move(to: CGPoint(x: x, y: 0)); cg.addLine(to: CGPoint(x: x, y: h)); x += grid }
             var y: CGFloat = 0
-            while y <= h { cg.move(to: CGPoint(x: 0, y: y)); cg.addLine(to: CGPoint(x: w, y: y)); y += 40 }
+            while y <= h { cg.move(to: CGPoint(x: 0, y: y)); cg.addLine(to: CGPoint(x: w, y: y)); y += grid }
             cg.strokePath()
 
         case "dots":
             cg.setFillColor(gridColor)
-            var y: CGFloat = 8
+            var y: CGFloat = grid * 0.2
             while y < h {
-                var x: CGFloat = 8
+                var x: CGFloat = grid * 0.2
                 while x < w {
                     cg.fillEllipse(in: CGRect(x: x, y: y, width: 2, height: 2))
-                    x += 36
+                    x += grid
                 }
-                y += 36
+                y += grid
             }
 
         case "music":
+            let gap = max(6, line / 4)
             cg.setStrokeColor(lineColor); cg.setLineWidth(1)
-            for i in 0..<5 {
-                let y = CGFloat(i) * 12 + 24
-                cg.move(to: CGPoint(x: 0, y: y)); cg.addLine(to: CGPoint(x: w, y: y))
+            var top: CGFloat = gap * 2
+            while top + gap * 4 < h {
+                for i in 0..<5 {
+                    let y = top + gap * CGFloat(i)
+                    cg.move(to: CGPoint(x: 0, y: y)); cg.addLine(to: CGPoint(x: w, y: y))
+                }
+                top += gap * 10
             }
             cg.strokePath()
 
         case "agenda":
+            let row = max(36, lineSpacing)
             cg.setStrokeColor(lineColor); cg.setLineWidth(1)
-            var y: CGFloat = 24
+            var y: CGFloat = row * 0.4
             while y < h {
-                cg.move(to: CGPoint(x: 0, y: y)); cg.addLine(to: CGPoint(x: w, y: y)); y += 28
+                cg.move(to: CGPoint(x: 0, y: y)); cg.addLine(to: CGPoint(x: w, y: y)); y += row
             }
             cg.strokePath()
             cg.setStrokeColor(UIColor.red.withAlphaComponent(0.22).cgColor)

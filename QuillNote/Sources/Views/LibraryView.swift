@@ -528,9 +528,20 @@ private struct NewNotebookSheet: View {
     // 模板选择：默认取内置第一套（经典学习）。
     @State private var selectedTemplate: NotebookTemplate = NotebookTemplate.builtins[0]
     @State private var showingTemplateGallery = false
+    // 版式：纸张尺寸 + 网格/横格间距（选中模板时同步默认值）。
+    @State private var paperSize: PaperSize = .a4
+    @State private var gridSpacing: Double = 40
+    @State private var lineSpacing: Double = 44
 
     init(initialFolder: String = "") {
         _folder = State(initialValue: initialFolder)
+    }
+
+    private func applyTemplateDefaults(_ tpl: NotebookTemplate) {
+        selectedTemplate = tpl
+        paperSize = tpl.paper
+        gridSpacing = Double(tpl.gridSpacing)
+        lineSpacing = Double(tpl.lineSpacing)
     }
 
     var body: some View {
@@ -568,6 +579,24 @@ private struct NewNotebookSheet: View {
                     .buttonStyle(.plain)
                 }
 
+                Section(String(localized: "版式与间距")) {
+                    Picker(String(localized: "纸张尺寸"), selection: $paperSize) {
+                        ForEach(PaperSize.allCases) { size in
+                            Text(size.displayName).tag(size)
+                        }
+                    }
+                    HStack {
+                        Text(String(localized: "方格/点阵")).font(.caption).foregroundStyle(.secondary)
+                        Slider(value: $gridSpacing, in: 16...80, step: 2)
+                        Text("\(Int(gridSpacing))").monospacedDigit().frame(width: 32)
+                    }
+                    HStack {
+                        Text(String(localized: "横格/行距")).font(.caption).foregroundStyle(.secondary)
+                        Slider(value: $lineSpacing, in: 20...100, step: 2)
+                        Text("\(Int(lineSpacing))").monospacedDigit().frame(width: 32)
+                    }
+                }
+
                 Section(String(localized: "文件夹")) {
                     Picker(String(localized: "归档到"), selection: $folder) {
                         Text(String(localized: "未归档")).tag("")
@@ -590,6 +619,9 @@ private struct NewNotebookSheet: View {
                             cover: selectedTemplate.coverStyle,
                             palette: selectedTemplate.coverPalette,
                             page: selectedTemplate.pageStyle,
+                            paperSize: paperSize,
+                            gridSpacing: Int(gridSpacing),
+                            lineSpacing: Int(lineSpacing),
                             folder: folder.isEmpty ? nil : folder
                         )
                         dismiss()
@@ -598,7 +630,7 @@ private struct NewNotebookSheet: View {
             }
             .sheet(isPresented: $showingTemplateGallery) {
                 TemplateGalleryView { chosen in
-                    self.selectedTemplate = chosen
+                    self.applyTemplateDefaults(chosen)
                 }
             }
         }

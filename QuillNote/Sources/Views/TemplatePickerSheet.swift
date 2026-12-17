@@ -97,6 +97,9 @@ struct TemplateEditorView: View {
     @State private var cover = CoverTemplate.classic.rawValue
     @State private var palette = CoverPalette.navy.rawValue
     @State private var page = PageTemplate.lined.rawValue
+    @State private var paperSize: PaperSize = .a4
+    @State private var gridSpacing: Double = 40
+    @State private var lineSpacing: Double = 44
 
     let onSave: (NotebookTemplate) -> Void
 
@@ -188,6 +191,24 @@ struct TemplateEditorView: View {
                         }
                     }
                 }
+
+                Section(String(localized: "版式与间距")) {
+                    Picker(String(localized: "纸张尺寸"), selection: $paperSize) {
+                        ForEach(PaperSize.allCases) { size in
+                            Text(size.displayName).tag(size)
+                        }
+                    }
+                    HStack {
+                        Text(String(localized: "方格/点阵")).font(.caption).foregroundStyle(.secondary)
+                        Slider(value: $gridSpacing, in: 16...80, step: 2)
+                        Text("\(Int(gridSpacing))").monospacedDigit().frame(width: 32)
+                    }
+                    HStack {
+                        Text(String(localized: "横格/行距")).font(.caption).foregroundStyle(.secondary)
+                        Slider(value: $lineSpacing, in: 20...100, step: 2)
+                        Text("\(Int(lineSpacing))").monospacedDigit().frame(width: 32)
+                    }
+                }
             }
             .navigationTitle(String(localized: "自定义模板"))
             .navigationBarTitleDisplayMode(.inline)
@@ -206,7 +227,9 @@ struct TemplateEditorView: View {
     private func save() {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let finalName = trimmed.isEmpty ? String(localized: "自定义模板") : trimmed
-        let saved = templates.add(name: finalName, cover: cover, palette: palette, page: page)
+        let saved = templates.add(name: finalName, cover: cover, palette: palette, page: page,
+                                  paperSize: paperSize.rawValue,
+                                  gridSpacing: Int(gridSpacing), lineSpacing: Int(lineSpacing))
         onSave(saved)
         dismiss()
     }
