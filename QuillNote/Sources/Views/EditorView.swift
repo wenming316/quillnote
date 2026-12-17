@@ -1,19 +1,33 @@
 import SwiftUI
 import PencilKit
+import PhotosUI
+import UniformTypeIdentifiers
 
 /// 笔记本编辑器：纸型背景 + PencilKit 画布 + 手写工具栏，支持多页与自动保存。
 struct EditorView: View {
     let notebookID: UUID
     @EnvironmentObject var library: LibraryStore
 
+    /// 可导入的文档类型：PDF / 纯文本 / Word（docx/doc）。
+    static let documentTypes: [UTType] = ([.pdf, .plainText] +
+        ["docx", "doc"].compactMap { UTType(filenameExtension: $0) })
+
     @State private var currentPageIndex: Int = 0
     @State private var config = PenConfig()
     @State private var showPageList = false
     @State private var showTemplatePicker = false
+    @State private var showDocumentImporter = false
+    @State private var showImageImporter = false
+    @State private var photoItem: PhotosPickerItem?
+    @State private var importMessage: String?
     @StateObject private var bridge = CanvasBridge()
 
     private var inkStore: InkStore {
         InkStore(directory: self.library.directory(for: self.notebookID))
+    }
+
+    private var documentStore: DocumentStore {
+        DocumentStore(directory: self.library.directory(for: self.notebookID))
     }
 
     /// 以 library 为唯一数据源：加页/删页后自动同步，杜绝本地快照过期。
@@ -36,6 +50,16 @@ struct EditorView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .navigationBarTrailing) {
+                Button { self.showDocumentImporter = true } label: {
+                    Image(systemName: "doc.badge.plus")
+                }
+                .accessibilityLabel(String(localized: "导入文档"))
+
+                Button { self.showImageImporter = true } label: {
+                    Image(systemName: "photo.badge.plus")
+                }
+                .accessibilityLabel(String(localized: "插入图片"))
+
                 Button { self.showTemplatePicker = true } label: {
                     Image(systemName: "grid")
                 }
@@ -58,6 +82,40 @@ struct EditorView: View {
                 }
             }
         }
+        .fileImporter(
+            isPresented: self.$showDocumentImporter,
+            allowedContentTypes: Self.documentTypes,
+            allowsMultipleSelection: false
+        ) { result in
+            switch result {
+            case .success(let urls):
+                if let url = urls.first { self.insertDocument(url: url) }
+            case .failure:
+                self.importMessage = String(localized: "导入失败")
+            }
+        }
+        .photosPicker(
+            isPresented: self.$showImageImporter,
+            selection: self.$photoItem,
+            matching: .images
+        )
+        .onChange(of: self.photoItem) { newItem in
+            guard let newItem else { return }
+            Task {
+                if let data = try? await newItem.loadTransferable(type: Data.self) {
+                    await MainActor.run { self.insertImage(data: data) }
+                }
+                await MainActor.run { self.photoItem = nil }
+            }
+        }
+        .alert(String(localized: "导入"), isPresented: .init(
+            get: { self.importMessage != nil },
+            set: { if !$0 { self.importMessage = nil } }
+        )) {
+            Button(String(localized: "好"), role: .cancel) { self.importMessage = nil }
+        } message: {
+            Text(self.importMessage ?? "")
+        }
         .onAppear { self.load() }
     }
 
@@ -65,7 +123,13 @@ struct EditorView: View {
     private func editorContent(notebook nb: Notebook, page: Page) -> some View {
         VStack(spacing: 0) {
             ZStack(alignment: .topLeading) {
-                PaperBackground(template: nb.pageTemplate)
+                // 空白页用纸型背景；文档/图片页渲染素材图。批注层不变，走同一套稳定逻辑。
+                if page.kind == .blank {
+                    PaperBackground(template: nb.pageTemplate)
+                } else {
+                    AssetPageBackground(page: page, store: self.documentStore)
+                        .id(page.id)
+                }
                 InkCanvasView(
                     pageID: page.id,
                     config: self.config,
@@ -154,6 +218,42 @@ struct EditorView: View {
         nb.pageTemplate = raw
         self.library.update(nb)
         self.showTemplatePicker = false
+    }
+
+    /// 在当前页之后插入导入的文档页（PDF 每页一张）。
+    private func insertDocument(url: URL) {
+        guard var nb = self.notebook else { return }
+        do {
+            let pages = try self.documentStore.importDocument(url: url)
+            guard !pages.isEmpty else { return }
+            let insertAt = self.currentPageIndex + 1
+            nb.pages.insert(contentsOf: pages, at: insertAt)
+            self.library.update(nb)
+            // 跳到导入的第一页，用户可立即批注。
+            self.currentPageIndex = insertAt
+            self.importMessage = String(format: String(localized: "已导入 %d 页"), pages.count)
+        } catch let err as LocalizedError {
+            self.importMessage = err.errorDescription ?? String(localized: "导入失败")
+        } catch {
+            self.importMessage = String(localized: "导入失败")
+        }
+    }
+
+    /// 在当前页之后插入相册图片页。
+    private func insertImage(data: Data) {
+        guard var nb = self.notebook else { return }
+        do {
+            let page = try self.documentStore.importImage(data: data)
+            let insertAt = self.currentPageIndex + 1
+            nb.pages.insert(page, at: insertAt)
+            self.library.update(nb)
+            self.currentPageIndex = insertAt
+            self.importMessage = String(localized: "已插入图片")
+        } catch let err as LocalizedError {
+            self.importMessage = err.errorDescription ?? String(localized: "插入失败")
+        } catch {
+            self.importMessage = String(localized: "插入失败")
+        }
     }
 }
 

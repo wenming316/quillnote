@@ -1,12 +1,16 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
-/// 书架：显示所有未删除的笔记本，支持新建、进入、删除。
+/// 书架：显示所有未删除的笔记本，支持新建、导入文档、进入、删除。
 struct LibraryView: View {
     @EnvironmentObject var library: LibraryStore
     @State private var showingNewSheet = false
+    @State private var showingDocumentImporter = false
+    @State private var path = NavigationPath()
+    @State private var importMessage: String?
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             Group {
                 if library.activeNotebooks.isEmpty {
                     emptyState
@@ -14,9 +18,21 @@ struct LibraryView: View {
                     notebookGrid
                 }
             }
+            .navigationDestination(for: UUID.self) { id in
+                if library.notebook(with: id) != nil {
+                    EditorView(notebookID: id)
+                }
+            }
             .navigationTitle(String(localized: "我的笔记"))
             .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
+                ToolbarItemGroup(placement: .navigationBarTrailing) {
+                    Button {
+                        showingDocumentImporter = true
+                    } label: {
+                        Image(systemName: "doc.badge.plus")
+                    }
+                    .accessibilityLabel(String(localized: "导入文档"))
+
                     Button {
                         showingNewSheet = true
                     } label: {
@@ -27,6 +43,34 @@ struct LibraryView: View {
             }
             .sheet(isPresented: $showingNewSheet) {
                 NewNotebookSheet()
+            }
+            .fileImporter(
+                isPresented: $showingDocumentImporter,
+                allowedContentTypes: EditorView.documentTypes,
+                allowsMultipleSelection: false
+            ) { result in
+                switch result {
+                case .success(let urls):
+                    guard let url = urls.first else { return }
+                    do {
+                        let note = try library.createNotebook(fromDocument: url)
+                        path.append(note.id)
+                    } catch let err as LocalizedError {
+                        importMessage = err.errorDescription ?? String(localized: "导入失败")
+                    } catch {
+                        importMessage = String(localized: "导入失败")
+                    }
+                case .failure:
+                    importMessage = String(localized: "导入失败")
+                }
+            }
+            .alert(String(localized: "导入"), isPresented: .init(
+                get: { importMessage != nil },
+                set: { if !$0 { importMessage = nil } }
+            )) {
+                Button(String(localized: "好"), role: .cancel) { importMessage = nil }
+            } message: {
+                Text(importMessage ?? "")
             }
         }
     }
@@ -59,11 +103,6 @@ struct LibraryView: View {
                 }
             }
             .padding()
-        }
-        .navigationDestination(for: UUID.self) { id in
-            if library.notebook(with: id) != nil {
-                EditorView(notebookID: id)
-            }
         }
     }
 }

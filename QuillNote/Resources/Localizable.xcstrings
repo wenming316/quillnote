@@ -1,6 +1,17 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
+    "PDF 文件无法读取": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PDF 文件无法读取"
+          }
+        }
+      }
+    },
     "中锋": {
       "comment": "",
       "localizations": {
@@ -100,6 +111,28 @@
         }
       }
     },
+    "图片无法读取": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "图片无法读取"
+          }
+        }
+      }
+    },
+    "好": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "好"
+          }
+        }
+      }
+    },
     "完成": {
       "comment": "",
       "localizations": {
@@ -111,6 +144,39 @@
         }
       }
     },
+    "导入": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导入"
+          }
+        }
+      }
+    },
+    "导入失败": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导入失败"
+          }
+        }
+      }
+    },
+    "导入文档": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导入文档"
+          }
+        }
+      }
+    },
     "尖锋": {
       "comment": "",
       "localizations": {
@@ -118,6 +184,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "尖锋"
+          }
+        }
+      }
+    },
+    "已导入 %d 页": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已导入 %d 页"
+          }
+        }
+      }
+    },
+    "已插入图片": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已插入图片"
           }
         }
       }
@@ -166,6 +254,28 @@
         }
       }
     },
+    "插入图片": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "插入图片"
+          }
+        }
+      }
+    },
+    "插入失败": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "插入失败"
+          }
+        }
+      }
+    },
     "撤销": {
       "comment": "",
       "localizations": {
@@ -210,6 +320,28 @@
         }
       }
     },
+    "无法提取文档文字": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法提取文档文字"
+          }
+        }
+      }
+    },
+    "无法提取文档文字，请在 Word/Pages 中另存为 PDF 后导入以保留完整版式": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法提取文档文字，请在 Word/Pages 中另存为 PDF 后导入以保留完整版式"
+          }
+        }
+      }
+    },
     "日程": {
       "comment": "",
       "localizations": {
@@ -217,6 +349,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "日程"
+          }
+        }
+      }
+    },
+    "暂不支持格式 %@": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂不支持格式 %@"
           }
         }
       }

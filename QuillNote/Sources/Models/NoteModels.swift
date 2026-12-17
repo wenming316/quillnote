@@ -40,7 +40,7 @@ struct Page: Codable, Identifiable, Equatable {
     var sourceFile: String?
     var sourcePage: Int?
 
-    enum Kind: String, Codable {
+    enum Kind: String, Codable, Equatable {
         case blank      // 空白/模板纸，纯手写
         case document   // PDF/docx/txt 导入页，底下是渲染内容，上面可手写
         case image      // 插入的图片页
