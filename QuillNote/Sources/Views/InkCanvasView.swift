@@ -13,6 +13,8 @@ struct InkCanvasView: UIViewRepresentable {
     let onSave: (PKDrawing, UUID, CGSize) -> Void
     /// 加载当前页笔迹。
     let load: (UUID) -> PKDrawing
+    /// 套索模式开启时禁用画布绘制（由上层覆盖套索手势层）。
+    var lassoActive: Bool = false
 
     func makeUIView(context: Context) -> PKCanvasView {
         let canvas = PKCanvasView()
@@ -27,8 +29,15 @@ struct InkCanvasView: UIViewRepresentable {
         canvas.alwaysBounceVertical = false
         canvas.bouncesZoom = false
         context.coordinator.lastConfig = self.config
+        // 注入落盘回调：供套索/插入等程序化改动复用同一保存路径。
+        let pageID = self.pageID
+        let save = self.onSave
+        self.bridge.saveHook = { drawing in
+            save(drawing, pageID, canvas.bounds.size)
+        }
         // 建立该页撤销基线：加载的笔迹作为起点，不进入撤销栈；历史按 pageID 隔离。
         self.bridge.attach(canvas, pageID: self.pageID, initial: initial)
+        canvas.isUserInteractionEnabled = !self.lassoActive
         return canvas
     }
 
@@ -37,6 +46,10 @@ struct InkCanvasView: UIViewRepresentable {
         if context.coordinator.lastConfig != self.config {
             canvas.tool = self.config.makeTool()
             context.coordinator.lastConfig = self.config
+        }
+        // 套索模式切换：禁用/恢复画布交互，避免套索手势与手写冲突。
+        if canvas.isUserInteractionEnabled == self.lassoActive {
+            canvas.isUserInteractionEnabled = !self.lassoActive
         }
     }
 

@@ -25,6 +25,14 @@ struct EditorView: View {
     @State private var isExporting = false
     @StateObject private var bridge = CanvasBridge()
 
+    // 套索 / 图案签名库
+    @State private var lassoActive = false
+    @State private var lassoSelection: Set<Int> = []
+    @State private var lassoClipboard: PKDrawing?
+    @State private var showStickerLibrary = false
+    @State private var notice: String?
+    @StateObject private var stickerStore = StickerStore()
+
     private var inkStore: InkStore {
         InkStore(directory: self.library.directory(for: self.notebookID))
     }
@@ -61,6 +69,9 @@ struct EditorView: View {
                     Button { self.showImageImporter = true } label: {
                         Label(String(localized: "插入图片"), systemImage: "photo")
                     }
+                    Button { self.showStickerLibrary = true } label: {
+                        Label(String(localized: "图案与签名"), systemImage: "star.square")
+                    }
                     Divider()
                     Button { self.exportPDF() } label: {
                         Label(String(localized: "导出 PDF"), systemImage: "square.and.arrow.up")
@@ -69,6 +80,12 @@ struct EditorView: View {
                     Image(systemName: "plus.circle.fill")
                 }
                 .accessibilityLabel(String(localized: "添加"))
+
+                Button { self.toggleLasso() } label: {
+                    Image(systemName: self.lassoActive ? "lasso.brightblend" : "lasso")
+                        .foregroundStyle(self.lassoActive ? Color.accentColor : Color.primary)
+                }
+                .accessibilityLabel(String(localized: "套索"))
 
                 Button { self.showTemplatePicker = true } label: {
                     Image(systemName: "grid")
@@ -91,6 +108,21 @@ struct EditorView: View {
                     self.changeTemplate(chosen)
                 }
             }
+        }
+        // 图案库 / 手写签名库。
+        .sheet(isPresented: self.$showStickerLibrary) {
+            StickerLibraryView { drawing, sourceSize in
+                self.insertSticker(drawing, sourceSize: sourceSize)
+            }
+            .environmentObject(self.stickerStore)
+        }
+        .alert(String(localized: "提示"), isPresented: .init(
+            get: { self.notice != nil },
+            set: { if !$0 { self.notice = nil } }
+        )) {
+            Button(String(localized: "好"), role: .cancel) { self.notice = nil }
+        } message: {
+            Text(self.notice ?? "")
         }
         // 原生文档选择器：选出后系统已复制到沙盒临时目录，可直接读取。
         .sheet(isPresented: self.$showDocumentImporter) {
@@ -188,12 +220,40 @@ struct EditorView: View {
                     },
                     load: { pageID in
                         self.inkStore.load(pageID: pageID)
-                    }
+                    },
+                    lassoActive: self.lassoActive
                 )
                 // 换页强制销毁重建，确保加载的是新页笔迹、旧页在 dismantle 时落盘。
                 .id(page.id)
+
+                // 套索覆盖层：套索模式下接管手势与选中编辑。
+                if self.lassoActive {
+                    LassoOverlay(
+                        bridge: self.bridge,
+                        selection: self.$lassoSelection,
+                        clipboard: self.$lassoClipboard,
+                        close: { self.lassoActive = false },
+                        notify: { msg in self.notice = msg }
+                    )
+                    .id(page.id)
+                }
             }
             .clipped()
+            // 左右滑动翻页：仅在水平位移明显大于垂直时触发，避免干扰书写；套索模式下禁用。
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 60)
+                    .onEnded { value in
+                        guard !self.lassoActive else { return }
+                        let dx = value.translation.width
+                        let dy = value.translation.height
+                        guard abs(dx) > 90, abs(dx) > abs(dy) * 1.8 else { return }
+                        if dx < 0 {
+                            self.goPage(self.currentPageIndex + 1)
+                        } else {
+                            self.goPage(self.currentPageIndex - 1)
+                        }
+                    }
+            )
 
             Divider()
             InkToolbar(
@@ -267,6 +327,31 @@ struct EditorView: View {
         nb.pageTemplate = raw
         self.library.update(nb)
         self.showTemplatePicker = false
+    }
+
+    /// 切换套索模式：开启时清除选中、阻止翻页误触。
+    private func toggleLasso() {
+        self.lassoActive.toggle()
+        if !self.lassoActive { self.lassoSelection = [] }
+    }
+
+    /// 插入图案 / 签名：把源笔迹等比缩放到画布中心偏上，合并进当前页笔迹。
+    private func insertSticker(_ source: PKDrawing, sourceSize: CGFloat) {
+        guard sourceSize > 0, !source.strokes.isEmpty else { return }
+        let base = self.bridge.liveDrawing
+        // 以当前画布逻辑尺寸为基准，缩放到约 40% 宽。
+        let canvasSize = self.inkStore.canvasSize(for: self.currentPage?.id ?? UUID()) ?? CGSize(width: 800, height: 1100)
+        let targetWidth = canvasSize.width * 0.40
+        let factor = targetWidth / sourceSize
+        let dest = CGPoint(x: canvasSize.width / 2, y: canvasSize.height * 0.42)
+        let placed = LassoService.transform(
+            source,
+            indices: Set(0..<source.strokes.count),
+            by: LassoService.scaleTransform(factor: factor, around: .zero)
+                .concatenating(CGAffineTransform(translationX: dest.x, y: dest.y))
+        )
+        self.bridge.commitExternal(LassoService.append(base, placed))
+        self.notice = String(localized: "已插入图案或签名，可用套索调整位置")
     }
 
     /// 导出整本为 PDF：后台合成，完成后弹出系统分享面板。

@@ -33,6 +33,10 @@
 		A1000020000000000000020 /* WebDAVClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000020000000000000020 /* WebDAVClient.swift */; };
 		A1000021000000000000021 /* BackupService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000021000000000000021 /* BackupService.swift */; };
 		A1000022000000000000022 /* BackupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000022000000000000022 /* BackupView.swift */; };
+		A1000023000000000000023 /* StickerStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000023000000000000023 /* StickerStore.swift */; };
+		A1000024000000000000024 /* LassoService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000024000000000000024 /* LassoService.swift */; };
+		A1000025000000000000025 /* StickerLibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000025000000000000025 /* StickerLibraryView.swift */; };
+		A1000026000000000000026 /* LassoOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000026000000000000026 /* LassoOverlay.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -63,6 +67,10 @@
 		A2000020000000000000020 /* WebDAVClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebDAVClient.swift; sourceTree = "<group>"; };
 		A2000021000000000000021 /* BackupService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupService.swift; sourceTree = "<group>"; };
 		A2000022000000000000022 /* BackupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupView.swift; sourceTree = "<group>"; };
+		A2000023000000000000023 /* StickerStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StickerStore.swift; sourceTree = "<group>"; };
+		A2000024000000000000024 /* LassoService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LassoService.swift; sourceTree = "<group>"; };
+		A2000025000000000000025 /* StickerLibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StickerLibraryView.swift; sourceTree = "<group>"; };
+		A2000026000000000000026 /* LassoOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LassoOverlay.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -144,6 +152,8 @@
 				A2000014000000000000014 /* AssetPageBackground.swift */,
 				A2000019000000000000019 /* TrashView.swift */,
 				A2000022000000000000022 /* BackupView.swift */,
+				A2000025000000000000025 /* StickerLibraryView.swift */,
+				A2000026000000000000026 /* LassoOverlay.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -162,6 +172,8 @@
 				A2000018000000000000018 /* ActivityView.swift */,
 				A2000020000000000000020 /* WebDAVClient.swift */,
 				A2000021000000000000021 /* BackupService.swift */,
+				A2000023000000000000023 /* StickerStore.swift */,
+				A2000024000000000000024 /* LassoService.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -280,6 +292,10 @@
 			A1000020000000000000020 /* WebDAVClient.swift in Sources */,
 			A1000021000000000000021 /* BackupService.swift in Sources */,
 			A1000022000000000000022 /* BackupView.swift in Sources */,
+			A1000023000000000000023 /* StickerStore.swift in Sources */,
+			A1000024000000000000024 /* LassoService.swift in Sources */,
+			A1000025000000000000025 /* StickerLibraryView.swift in Sources */,
+			A1000026000000000000026 /* LassoOverlay.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -349,7 +365,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				MARKETING_VERSION = 1.61;
+				MARKETING_VERSION = 1.70;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -372,7 +388,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				MARKETING_VERSION = 1.61;
+				MARKETING_VERSION = 1.70;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};

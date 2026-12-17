@@ -24,6 +24,58 @@ final class CanvasBridge: ObservableObject {
     /// 程序化设置 drawing（undo/redo/clear）时抑制再次记入历史。
     private var suppressHistory = false
 
+    /// 外部程序化改动后的落盘回调（由画布 coordinator 注入）。
+    var saveHook: ((PKDrawing) -> Void)?
+
+    /// 当前画布的实时笔迹（套索/插入读取用）。
+    var liveDrawing: PKDrawing { self.canvas?.drawing ?? PKDrawing() }
+
+    /// 套索连续拖拽开始：记录基线 drawing。
+    private var gestureBase: PKDrawing?
+    func beginGesture() { self.gestureBase = self.canvas?.drawing }
+
+    /// 套索拖拽中的预览（不记历史，但落盘）。
+    func preview(_ drawing: PKDrawing) {
+        guard let canvas = self.canvas else { return }
+        self.suppressHistory = true
+        canvas.drawing = drawing
+        self.suppressHistory = false
+        self.saveHook?(drawing)
+    }
+
+    /// 套索拖拽结束：把基线压入撤销栈，形成一步可撤销操作。
+    func endGesture() {
+        guard let base = self.gestureBase,
+              let canvas = self.canvas,
+              let id = self.currentPageID else { self.gestureBase = nil; return }
+        var h = history(for: id)
+        h.undo.append(base)
+        if h.undo.count > 50 { h.undo.removeFirst() }
+        h.redo.removeAll()
+        h.last = canvas.drawing
+        histories[id] = h
+        self.gestureBase = nil
+        self.publishState(for: id)
+    }
+
+    /// 一次性外部改动（删除/剪切/粘贴/插入图案签名）：记历史 + 落盘。
+    func commitExternal(_ drawing: PKDrawing) {
+        guard let canvas = self.canvas, let id = self.currentPageID else { return }
+        var h = history(for: id)
+        h.undo.append(canvas.drawing)
+        if h.undo.count > 50 { h.undo.removeFirst() }
+        h.redo.removeAll()
+        histories[id] = h
+        self.suppressHistory = true
+        canvas.drawing = drawing
+        var h2 = history(for: id)
+        h2.last = drawing
+        histories[id] = h2
+        self.suppressHistory = false
+        self.saveHook?(drawing)
+        self.publishState(for: id)
+    }
+
     private func history(for id: UUID) -> History {
         if let h = histories[id] { return h }
         let h = History()
