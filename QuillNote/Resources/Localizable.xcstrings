@@ -1892,6 +1892,39 @@
           }
         }
       }
+    },
+    "文件夹": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件夹"
+          }
+        }
+      }
+    },
+    "笔记": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "笔记"
+          }
+        }
+      }
+    },
+    "%d 本笔记": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d 本笔记"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -1,7 +1,24 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// 书架：显示所有未删除的笔记本，支持文件夹归档、视图模式、排序、新建、导入、删除。
+/// 文件夹导航目标（点击窗口内的文件夹卡片进入）。
+private struct FolderRoute: Hashable {
+    let name: String
+}
+
+/// 统一排序。
+private func sortedNotes(_ input: [Notebook], sortMode: Int) -> [Notebook] {
+    switch sortMode {
+    case 1:  // 创建时间（新→旧）
+        return input.sorted { $0.createdAt > $1.createdAt }
+    case 2:  // 标题
+        return input.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+    default: // 修改时间（新→旧）
+        return input.sorted { $0.modifiedAt > $1.modifiedAt }
+    }
+}
+
+/// 书架：窗口内混排显示文件夹与笔记本，支持点击文件夹进入、视图模式、排序、新建、导入、删除。
 struct LibraryView: View {
     @EnvironmentObject var library: LibraryStore
 
@@ -14,21 +31,32 @@ struct LibraryView: View {
     @State private var path = NavigationPath()
     @State private var importMessage: String?
 
-    @State private var folderFilter: FolderFilter = .all
     @State private var showingNewFolder = false
     @State private var newFolderName = ""
     @State private var renamingFolder: String?
     @State private var renameText = ""
 
-    private enum FolderFilter: Hashable {
-        case all, unfiled, folder(String)
+    /// 根目录只显示未归档的笔记，已归档笔记进入对应文件夹查看。
+    private var rootNotes: [Notebook] {
+        let base = library.activeNotebooks.filter { ($0.folder ?? "").isEmpty }
+        return sortedNotes(base, sortMode: sortMode)
     }
 
     var body: some View {
         NavigationStack(path: $path) {
-            VStack(spacing: 0) {
-                folderBar
-                contentView
+            LibraryCollection(
+                folders: library.folders,
+                notes: rootNotes,
+                viewMode: viewMode,
+                sortMode: sortMode,
+                showFolders: true,
+                onOpenFolder: { name in path.append(FolderRoute(name: name)) },
+                onRenameFolder: { name in renamingFolder = name; renameText = name },
+                onDeleteFolder: { name in library.deleteFolder(name) },
+                onNewNotebook: { showingNewSheet = true }
+            )
+            .navigationDestination(for: FolderRoute.self) { route in
+                FolderNotesView(name: route.name, viewMode: viewMode, sortMode: sortMode)
             }
             .navigationDestination(for: UUID.self) { id in
                 if library.notebook(with: id) != nil {
@@ -81,156 +109,11 @@ struct LibraryView: View {
         }
     }
 
-    // MARK: - 计算属性
-
-    private var displayedNotes: [Notebook] {
-        let base: [Notebook]
-        switch folderFilter {
-        case .all:
-            base = library.activeNotebooks
-        case .unfiled:
-            base = library.activeNotebooks.filter { ($0.folder ?? "").isEmpty }
-        case .folder(let name):
-            base = library.activeNotebooks.filter { $0.folder == name }
-        }
-        switch sortMode {
-        case 1:  // 创建时间（新→旧）
-            return base.sorted { $0.createdAt > $1.createdAt }
-        case 2:  // 标题
-            return base.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
-        default: // 修改时间（新→旧）
-            return base.sorted { $0.modifiedAt > $1.modifiedAt }
-        }
-    }
-
-    private var folderTitle: String {
-        switch folderFilter {
-        case .all: return String(localized: "我的笔记")
-        case .unfiled: return String(localized: "未归档")
-        case .folder(let name): return name
-        }
-    }
-
-    // MARK: - 子视图
-
-    @ViewBuilder
-    private var folderBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                filterChip(String(localized: "全部笔记"), filter: .all)
-                filterChip(String(localized: "未归档"), filter: .unfiled)
-                ForEach(library.folders, id: \.self) { name in
-                    filterChip(name, filter: .folder(name))
-                        .contextMenu {
-                            Button {
-                                renamingFolder = name
-                                renameText = name
-                            } label: {
-                                Label(String(localized: "重命名"), systemImage: "pencil")
-                            }
-                            Button(role: .destructive) {
-                                library.deleteFolder(name)
-                                if case .folder(let f) = folderFilter, f == name { folderFilter = .all }
-                            } label: {
-                                Label(String(localized: "删除文件夹"), systemImage: "folder.badge.minus")
-                            }
-                        }
-                }
-                Button {
-                    showingNewFolder = true
-                } label: {
-                    Label(String(localized: "新建文件夹"), systemImage: "folder.badge.plus")
-                        .font(.subheadline)
-                }
-                .buttonStyle(.bordered)
-            }
-            .padding(.horizontal)
-            .padding(.vertical, 8)
-        }
-    }
-
-    @ViewBuilder
-    private func filterChip(_ title: String, filter: FolderFilter) -> some View {
-        let selected: Bool = folderFilter == filter
-        Button {
-            folderFilter = filter
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "folder.fill").font(.caption)
-                Text(title).font(.subheadline)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(selected ? Color.accentColor : Color.secondary.opacity(0.12), in: Capsule())
-            .foregroundStyle(selected ? Color.white : Color.primary)
-        }
-        .buttonStyle(.plain)
-    }
-
-    @ViewBuilder
-    private var contentView: some View {
-        if displayedNotes.isEmpty {
-            emptyState
-        } else if viewMode == 3 {
-            notebookList
-        } else {
-            notebookGrid
-        }
-    }
-
-    private var emptyState: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "book.closed")
-                .font(.system(size: 60))
-                .foregroundStyle(.secondary)
-            Text(String(localized: "还没有笔记"))
-                .font(.title2.weight(.semibold))
-            Text(String(localized: "点右上角图标新建一本笔记"))
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            Button(String(localized: "新建笔记本")) { showingNewSheet = true }
-                .buttonStyle(.borderedProminent)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding()
-    }
-
-    private var notebookGrid: some View {
-        ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: gridMin), spacing: 16)], spacing: 16) {
-                ForEach(displayedNotes) { note in
-                    NavigationLink(value: note.id) {
-                        NotebookCard(note: note, mode: viewMode)
-                    }
-                }
-            }
-            .padding()
-        }
-    }
-
-    private var notebookList: some View {
-        List {
-            ForEach(displayedNotes) { note in
-                NavigationLink(value: note.id) {
-                    NotebookRow(note: note)
-                }
-            }
-        }
-        .listStyle(.plain)
-    }
-
-    private var gridMin: CGFloat {
-        switch viewMode {
-        case 0: return 240   // 大图标
-        case 2: return 96    // 小图标
-        default: return 150  // 中图标
-        }
-    }
-
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
         ToolbarItemGroup(placement: .navigationBarTrailing) {
             Menu {
+                folderActionsMenu
                 viewModeMenu
                 sortMenu
             } label: {
@@ -252,6 +135,15 @@ struct LibraryView: View {
                 Image(systemName: "square.and.pencil")
             }
             .accessibilityLabel(String(localized: "新建笔记"))
+        }
+    }
+
+    @ViewBuilder
+    private var folderActionsMenu: some View {
+        Section(String(localized: "文件夹")) {
+            Button { showingNewFolder = true } label: {
+                Label(String(localized: "新建文件夹"), systemImage: "folder.badge.plus")
+            }
         }
     }
 
@@ -309,6 +201,228 @@ struct LibraryView: View {
             },
             onCancel: {}
         )
+    }
+}
+
+/// 某个文件夹内的笔记页面（从窗口内文件夹卡片进入）。
+private struct FolderNotesView: View {
+    let name: String
+    let viewMode: Int
+    let sortMode: Int
+    @EnvironmentObject var library: LibraryStore
+    @State private var showingNewSheet = false
+
+    private var notes: [Notebook] {
+        let base = library.activeNotebooks.filter { $0.folder == name }
+        return sortedNotes(base, sortMode: sortMode)
+    }
+
+    var body: some View {
+        LibraryCollection(
+            folders: [],
+            notes: notes,
+            viewMode: viewMode,
+            sortMode: sortMode,
+            showFolders: false,
+            onNewNotebook: { showingNewSheet = true }
+        )
+        .navigationTitle(name)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                Button { showingNewSheet = true } label: {
+                    Image(systemName: "square.and.pencil")
+                }
+                .accessibilityLabel(String(localized: "新建笔记"))
+            }
+        }
+        .sheet(isPresented: $showingNewSheet) {
+            NewNotebookSheet(initialFolder: name)
+        }
+    }
+}
+
+/// 窗口内容：网格/列表中混排显示文件夹卡片与笔记本。
+private struct LibraryCollection: View {
+    let folders: [String]
+    let notes: [Notebook]
+    let viewMode: Int
+    let sortMode: Int
+    let showFolders: Bool
+    var onOpenFolder: (String) -> Void = { _ in }
+    var onRenameFolder: ((String) -> Void)? = nil
+    var onDeleteFolder: ((String) -> Void)? = nil
+    var onNewNotebook: (() -> Void)? = nil
+
+    @EnvironmentObject var library: LibraryStore
+
+    private var isEmpty: Bool { notes.isEmpty && (!showFolders || folders.isEmpty) }
+
+    var body: some View {
+        Group {
+            if isEmpty {
+                emptyState
+            } else if viewMode == 3 {
+                listContent
+            } else {
+                gridContent
+            }
+        }
+    }
+
+    private var gridMin: CGFloat {
+        switch viewMode {
+        case 0: return 240   // 大图标
+        case 2: return 96    // 小图标
+        default: return 150  // 中图标
+        }
+    }
+
+    @ViewBuilder
+    private var gridContent: some View {
+        ScrollView {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: gridMin), spacing: 16)], spacing: 16) {
+                if showFolders {
+                    ForEach(folders, id: \.self) { name in
+                        FolderCard(name: name, mode: viewMode) { onOpenFolder(name) }
+                            .contextMenu { folderContextMenu(name) }
+                    }
+                }
+                ForEach(notes) { note in
+                    NavigationLink(value: note.id) {
+                        NotebookCard(note: note, mode: viewMode)
+                    }
+                }
+            }
+            .padding()
+        }
+    }
+
+    @ViewBuilder
+    private var listContent: some View {
+        List {
+            if showFolders && !folders.isEmpty {
+                Section(String(localized: "文件夹")) {
+                    ForEach(folders, id: \.self) { name in
+                        FolderRow(name: name) { onOpenFolder(name) }
+                            .contextMenu { folderContextMenu(name) }
+                    }
+                }
+            }
+            Section {
+                ForEach(notes) { note in
+                    NavigationLink(value: note.id) {
+                        NotebookRow(note: note)
+                    }
+                }
+            } header: {
+                if showFolders {
+                    Text(String(localized: "笔记"))
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+    }
+
+    @ViewBuilder
+    private func folderContextMenu(_ name: String) -> some View {
+        if let onRename = onRenameFolder {
+            Button { onRename(name) } label: {
+                Label(String(localized: "重命名"), systemImage: "pencil")
+            }
+        }
+        if let onDelete = onDeleteFolder {
+            Button(role: .destructive) { onDelete(name) } label: {
+                Label(String(localized: "删除文件夹"), systemImage: "folder.badge.minus")
+            }
+        }
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "book.closed")
+                .font(.system(size: 60))
+                .foregroundStyle(.secondary)
+            Text(String(localized: "还没有笔记"))
+                .font(.title2.weight(.semibold))
+            Text(String(localized: "点右上角图标新建一本笔记"))
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            if let onNewNotebook {
+                Button(String(localized: "新建笔记本"), action: onNewNotebook)
+                    .buttonStyle(.borderedProminent)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding()
+    }
+}
+
+/// 文件夹卡片（网格）。
+private struct FolderCard: View {
+    let name: String
+    let mode: Int
+    let action: () -> Void
+    @EnvironmentObject var library: LibraryStore
+
+    private var count: Int { library.activeNotebooks.filter { $0.folder == name }.count }
+    private var iconSize: CGFloat { mode == 0 ? 56 : (mode == 2 ? 24 : 40) }
+    private var coverHeight: CGFloat { mode == 0 ? 180 : (mode == 2 ? 84 : 130) }
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 8) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12)
+                        .fill(Color.orange.opacity(0.18))
+                    Image(systemName: "folder.fill")
+                        .font(.system(size: iconSize))
+                        .foregroundStyle(.orange)
+                }
+                .frame(height: coverHeight)
+                Text(name)
+                    .font(mode == 2 ? .caption.weight(.medium) : .subheadline.weight(.medium))
+                    .lineLimit(1)
+                    .foregroundStyle(.primary)
+                if mode != 2 {
+                    Text(String(format: String(localized: "%d 本笔记"), count))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// 文件夹列表行。
+private struct FolderRow: View {
+    let name: String
+    let action: () -> Void
+    @EnvironmentObject var library: LibraryStore
+
+    private var count: Int { library.activeNotebooks.filter { $0.folder == name }.count }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: "folder.fill")
+                    .font(.title3)
+                    .foregroundStyle(.orange)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name).font(.subheadline.weight(.medium)).lineLimit(1)
+                    Text(String(format: String(localized: "%d 本笔记"), count))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -409,7 +523,11 @@ private struct NewNotebookSheet: View {
     @EnvironmentObject var library: LibraryStore
     @Environment(\.dismiss) private var dismiss
     @State private var title = ""
-    @State private var folder: String = ""
+    @State private var folder: String
+
+    init(initialFolder: String = "") {
+        _folder = State(initialValue: initialFolder)
+    }
 
     var body: some View {
         NavigationStack {
