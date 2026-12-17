@@ -1496,6 +1496,61 @@
           }
         }
       }
+    },
+    "强制恢复全部": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "强制恢复全部"
+          }
+        }
+      }
+    },
+    "强制恢复": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "强制恢复"
+          }
+        }
+      }
+    },
+    "用云端最新的每本笔记覆盖本地全部笔记本（含本地较新的）。恢复前会自动做本地快照，可在下方回滚。继续？": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用云端最新的每本笔记覆盖本地全部笔记本（含本地较新的）。恢复前会自动做本地快照，可在下方回滚。继续？"
+          }
+        }
+      }
+    },
+    "从 NAS 强制恢复全部": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从 NAS 强制恢复全部"
+          }
+        }
+      }
+    },
+    "正在强制恢复…": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在强制恢复…"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

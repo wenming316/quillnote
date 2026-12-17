@@ -113,6 +113,16 @@ enum BackupService {
         return result
     }
 
+    /// 本地笔记本是否健康：主文件可解码且至少有一页。
+    /// v1.50 事故可能留下「空壳」笔记本（有 notebook.json 但 pages 为空、时间较新），
+    /// 这类本地数据应视为无效，允许被云端备份覆盖，否则增量恢复会误判为「本地已更新」而跳过。
+    private static func localNotebookIsHealthy(_ id: UUID, root: URL) -> Bool {
+        let manifest = root.appendingPathComponent("notebooks/\(id.uuidString)/notebook.json")
+        guard let data = try? Data(contentsOf: manifest),
+              let note = try? JSONDecoder().decode(Notebook.self, from: data) else { return false }
+        return !note.pages.isEmpty
+    }
+
     // MARK: - 单本打包 / 解包
 
     /// 把某本笔记本目录打包成容器数据（路径相对该笔记本目录）。
@@ -328,7 +338,8 @@ enum BackupService {
         for (id, entry) in latest {
             let needRestore: Bool
             if let local = localMap[id] {
-                needRestore = entry.ms > local.modifiedMs
+                // 云端更新，或本地是「空壳/损坏」（无有效页面）→ 都需要恢复。
+                needRestore = entry.ms > local.modifiedMs || !localNotebookIsHealthy(id, root: root)
             } else {
                 needRestore = true
             }
@@ -339,6 +350,36 @@ enum BackupService {
             do {
                 try await restoreOne(id: id, file: entry.file, client: client, root: root)
                 if localMap[id] == nil { s.added += 1 } else { s.updated += 1 }
+            } catch {
+                s.failed += 1
+                if s.firstError == nil { s.firstError = error.localizedDescription }
+            }
+        }
+        return s
+    }
+
+    /// 强制恢复：对云端每个 id 取最新版本，无条件用云端覆盖本地（不再按时间跳过）。
+    /// 适用于本地残留空壳/损坏笔记本、增量恢复被误判跳过的场景。
+    /// 安全性：恢复前自动整库快照；单本 restoreOne 仍是解包校验 + 隔离替换 + 失败回滚。
+    static func forceRestore(client: WebDAVClient, root: URL) async throws -> Summary {
+        _ = snapshotBeforeRestore(root: root)
+        try await client.ensureDirectory()
+        let remote = try await client.listFiles()
+
+        var latest: [UUID: (ms: Int64, file: WebDAVClient.RemoteFile)] = [:]
+        for file in remote {
+            guard let stamp = parse(fileName: file.name) else { continue }
+            if let cur = latest[stamp.id], cur.ms >= stamp.modifiedMs { continue }
+            latest[stamp.id] = (stamp.modifiedMs, file)
+        }
+        guard !latest.isEmpty else { throw BackupError.noRemoteBackup }
+
+        let localIDs = Set(localNotes(in: root).map { $0.id })
+        var s = Summary()
+        for (id, entry) in latest {
+            do {
+                try await restoreOne(id: id, file: entry.file, client: client, root: root)
+                if localIDs.contains(id) { s.updated += 1 } else { s.added += 1 }
             } catch {
                 s.failed += 1
                 if s.firstError == nil { s.firstError = error.localizedDescription }

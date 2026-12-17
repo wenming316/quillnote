@@ -16,6 +16,7 @@ struct BackupView: View {
     @State private var message: String?
     @State private var confirmingRestore: WebDAVClient.RemoteFile?
     @State private var confirmingIncrementalRestore = false
+    @State private var confirmingForceRestore = false
     @State private var didLoadPassword = false
     @State private var localSnapshots: [String] = []
     @State private var confirmingRollback: String?
@@ -58,6 +59,12 @@ struct BackupView: View {
             Button(String(localized: "恢复"), role: .destructive) { incrementalRestoreAndReport() }
         } message: {
             Text(String(localized: "仅恢复本地没有或云端较新的笔记本，不覆盖本地更新的内容。恢复前会自动做本地快照。继续？"))
+        }
+        .alert(String(localized: "强制恢复全部"), isPresented: $confirmingForceRestore) {
+            Button(String(localized: "取消"), role: .cancel) {}
+            Button(String(localized: "强制恢复"), role: .destructive) { forceRestoreAndReport() }
+        } message: {
+            Text(String(localized: "用云端最新的每本笔记覆盖本地全部笔记本（含本地较新的）。恢复前会自动做本地快照，可在下方回滚。继续？"))
         }
         .alert(String(localized: "回滚到本地快照"), isPresented: .init(
             get: { confirmingRollback != nil },
@@ -141,6 +148,11 @@ struct BackupView: View {
                 confirmingIncrementalRestore = true
             } label: {
                 Label(String(localized: "从 NAS 增量恢复"), systemImage: "arrow.triangle.2.circlepath")
+            }
+            Button {
+                confirmingForceRestore = true
+            } label: {
+                Label(String(localized: "从 NAS 强制恢复全部"), systemImage: "arrow.down.to.line")
             }
             Button {
                 run(String(localized: "正在获取备份列表…")) { client in
@@ -268,6 +280,31 @@ struct BackupView: View {
             defer { busy = false }
             do {
                 let summary = try await BackupService.incrementalRestore(client: client, root: root)
+                await MainActor.run {
+                    self.library.reloadFromDisk()
+                    self.reloadSnapshots()
+                }
+                self.message = String(format: String(localized: "恢复完成：%@"), summary.restoreMessage)
+            } catch {
+                self.message = error.localizedDescription
+            }
+        }
+    }
+
+    /// 强制恢复全部：无条件用云端每本最新版本覆盖本地。
+    private func forceRestoreAndReport() {
+        savePassword()
+        guard let client = try? makeClient() else {
+            message = String(localized: "请填写有效的 https 服务器地址")
+            return
+        }
+        let root = library.storageRoot
+        busy = true
+        busyText = String(localized: "正在强制恢复…")
+        Task {
+            defer { busy = false }
+            do {
+                let summary = try await BackupService.forceRestore(client: client, root: root)
                 await MainActor.run {
                     self.library.reloadFromDisk()
                     self.reloadSnapshots()
