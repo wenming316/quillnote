@@ -34,17 +34,26 @@ final class LibraryStore: ObservableObject {
 
     private func load() {
         ensureDirs()
+        notebooks = readAllNotebooks()
+        isReady = true
+    }
+
+    /// 从每个 <uuid> 子目录里读取 notebook.json（文件实际存放位置）。
+    private func readAllNotebooks() -> [Notebook] {
         var result: [Notebook] = []
-        if let entries = try? fileManager.contentsOfDirectory(at: notebooksDir, includingPropertiesForKeys: nil) {
-            for entry in entries where entry.pathExtension == "json" {
-                if let data = try? Data(contentsOf: entry),
-                   let note = try? JSONDecoder().decode(Notebook.self, from: data) {
-                    result.append(note)
-                }
+        guard let entries = try? fileManager.contentsOfDirectory(
+            at: notebooksDir, includingPropertiesForKeys: [.isDirectoryKey], options: []
+        ) else { return [] }
+        for entry in entries {
+            let isDir = (try? entry.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+            guard isDir else { continue }
+            let manifest = entry.appendingPathComponent("notebook.json")
+            if let data = try? Data(contentsOf: manifest),
+               let note = try? JSONDecoder().decode(Notebook.self, from: data) {
+                result.append(note)
             }
         }
-        notebooks = result.sorted { $0.modifiedAt > $1.modifiedAt }
-        isReady = true
+        return result.sorted { $0.modifiedAt > $1.modifiedAt }
     }
 
     private func ensureDirs() {
@@ -61,16 +70,7 @@ final class LibraryStore: ObservableObject {
     }
 
     private func refresh() {
-        var result: [Notebook] = []
-        if let entries = try? fileManager.contentsOfDirectory(at: notebooksDir, includingPropertiesForKeys: nil) {
-            for entry in entries where entry.pathExtension == "json" {
-                if let data = try? Data(contentsOf: entry),
-                   let note = try? JSONDecoder().decode(Notebook.self, from: data) {
-                    result.append(note)
-                }
-            }
-        }
-        notebooks = result.sorted { $0.modifiedAt > $1.modifiedAt }
+        notebooks = readAllNotebooks()
     }
 
     // MARK: - 增删改

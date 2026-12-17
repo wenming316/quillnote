@@ -6,7 +6,6 @@ struct EditorView: View {
     let notebookID: UUID
     @EnvironmentObject var library: LibraryStore
 
-    @State private var notebook: Notebook?
     @State private var currentPageIndex: Int = 0
     @State private var config = PenConfig()
     @State private var showPageList = false
@@ -16,6 +15,9 @@ struct EditorView: View {
     private var inkStore: InkStore {
         InkStore(directory: self.library.directory(for: self.notebookID))
     }
+
+    /// 以 library 为唯一数据源：加页/删页后自动同步，杜绝本地快照过期。
+    private var notebook: Notebook? { self.library.notebook(with: self.notebookID) }
 
     private var currentPage: Page? {
         guard let nb = self.notebook, self.currentPageIndex < nb.pages.count else { return nil }
@@ -127,8 +129,7 @@ struct EditorView: View {
     // MARK: - 数据
 
     private func load() {
-        guard let nb = self.library.notebook(with: self.notebookID) else { return }
-        self.notebook = nb
+        guard let nb = self.notebook else { return }
         self.currentPageIndex = min(self.currentPageIndex, max(nb.pages.count - 1, 0))
     }
 
@@ -143,7 +144,6 @@ struct EditorView: View {
         let newPage = Page(kind: .blank)
         nb.pages.insert(newPage, at: self.currentPageIndex + 1)
         self.library.update(nb)
-        self.notebook = nb
         self.currentPageIndex += 1
     }
 
@@ -151,7 +151,6 @@ struct EditorView: View {
         guard var nb = self.notebook else { return }
         nb.pageTemplate = raw
         self.library.update(nb)
-        self.notebook = nb
         self.showTemplatePicker = false
     }
 }
@@ -169,7 +168,7 @@ private struct PageListView: View {
         NavigationStack {
             List {
                 if let nb = self.notebook {
-                    ForEach(nb.pages.indices, id: \.self) { i in
+                    ForEach(Array(nb.pages.enumerated()), id: \.element.id) { i, _ in
                         Button {
                             self.currentIndex = i
                             self.dismiss()

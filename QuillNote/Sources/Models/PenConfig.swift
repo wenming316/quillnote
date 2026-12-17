@@ -24,7 +24,7 @@ struct PenConfig: Equatable {
         var symbol: String {
             switch self {
             case .pencil: return "pencil"
-            case .pen:    return "pen.nib"
+            case .pen:    return "pencil.tip"      // pen.nib 是 iOS17 符号，16.6 上为空白
             case .marker: return "highlighter"
             case .eraser: return "eraser"
             }
