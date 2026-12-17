@@ -16,6 +16,7 @@ struct EditorView: View {
     @State private var config = PenConfig()
     @State private var showPageList = false
     @State private var showTemplatePicker = false
+    @State private var showTemplateGallery = false
     @State private var showDocumentImporter = false
     @State private var showImageImporter = false
     @State private var photoItem: PhotosPickerItem?
@@ -87,10 +88,17 @@ struct EditorView: View {
                 }
                 .accessibilityLabel(String(localized: "套索"))
 
-                Button { self.showTemplatePicker = true } label: {
+                Menu {
+                    Button { self.showTemplatePicker = true } label: {
+                        Label(String(localized: "更换正文纸型"), systemImage: "grid")
+                    }
+                    Button { self.showTemplateGallery = true } label: {
+                        Label(String(localized: "套用整套模板"), systemImage: "paintbrush.fill")
+                    }
+                } label: {
                     Image(systemName: "grid")
                 }
-                .accessibilityLabel(String(localized: "纸型"))
+                .accessibilityLabel(String(localized: "模板"))
 
                 Button { self.showPageList = true } label: {
                     Image(systemName: "rectangle.stack")
@@ -107,6 +115,11 @@ struct EditorView: View {
                 TemplatePickerView(template: nb.pageTemplate) { chosen in
                     self.changeTemplate(chosen)
                 }
+            }
+        }
+        .sheet(isPresented: self.$showTemplateGallery) {
+            TemplateGalleryView { chosen in
+                self.applyTemplate(chosen)
             }
         }
         // 图案库 / 手写签名库。
@@ -315,6 +328,17 @@ struct EditorView: View {
         nb.pageTemplate = raw
         self.library.update(nb)
         self.showTemplatePicker = false
+    }
+
+    /// 套用整套模板：一次性更新封面样式、配色与正文纸型。
+    private func applyTemplate(_ tpl: NotebookTemplate) {
+        guard var nb = self.notebook else { return }
+        nb.coverTemplate = tpl.cover
+        nb.coverPalette = tpl.palette
+        nb.pageTemplate = tpl.page
+        self.library.update(nb)
+        self.showTemplateGallery = false
+        self.notice = String(format: String(localized: "已套用模板「%@」"), tpl.name)
     }
 
     /// 切换套索模式：开启时清除选中、阻止翻页误触。

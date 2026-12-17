@@ -161,8 +161,10 @@ final class LibraryStore: ObservableObject {
 
     @discardableResult
     func createNotebook(title: String = "", cover: CoverTemplate = .classic,
-                        page: PageTemplate = .lined, folder: String? = nil) -> Notebook {
+                        palette: CoverPalette = .navy, page: PageTemplate = .lined,
+                        folder: String? = nil) -> Notebook {
         var note = Notebook(title: title, coverTemplate: cover.rawValue,
+                            coverPalette: palette.rawValue,
                             pageTemplate: page.rawValue, folder: folder)
         note.pages = [Page()]
         persist(note)

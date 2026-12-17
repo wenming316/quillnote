@@ -8,6 +8,8 @@ struct Notebook: Codable, Identifiable, Equatable {
     var modifiedAt: Date
     /// 封面模板标识（如 "classic"、"leather"）。
     var coverTemplate: String
+    /// 封面配色标识（CoverPalette.rawValue，如 "navy"、"forest"）。旧数据缺省 navy。
+    var coverPalette: String
     /// 正文纸型模板（如 "blank"、"lined"、"grid"、"dots"）。
     var pageTemplate: String
     /// 软删除时间；nil 表示在书架，非 nil 表示在回收站。
@@ -18,12 +20,13 @@ struct Notebook: Codable, Identifiable, Equatable {
     var pages: [Page]
 
     init(id: UUID = UUID(), title: String = "", coverTemplate: String = "classic",
-         pageTemplate: String = "lined", folder: String? = nil) {
+         coverPalette: String = "navy", pageTemplate: String = "lined", folder: String? = nil) {
         self.id = id
         self.title = title.isEmpty ? String(localized: "未命名笔记本") : title
         self.createdAt = Date()
         self.modifiedAt = self.createdAt
         self.coverTemplate = coverTemplate
+        self.coverPalette = coverPalette
         self.pageTemplate = pageTemplate
         self.deletedAt = nil
         self.folder = folder
@@ -32,7 +35,7 @@ struct Notebook: Codable, Identifiable, Equatable {
 
     /// 兼容旧数据：旧 notebook.json 没有 folder 字段时按 nil 解码，避免整个资料库读取失败。
     enum CodingKeys: String, CodingKey {
-        case id, title, createdAt, modifiedAt, coverTemplate, pageTemplate, deletedAt, folder, pages
+        case id, title, createdAt, modifiedAt, coverTemplate, coverPalette, pageTemplate, deletedAt, folder, pages
     }
 
     init(from decoder: Decoder) throws {
@@ -42,6 +45,7 @@ struct Notebook: Codable, Identifiable, Equatable {
         createdAt = try c.decode(Date.self, forKey: .createdAt)
         modifiedAt = try c.decode(Date.self, forKey: .modifiedAt)
         coverTemplate = try c.decodeIfPresent(String.self, forKey: .coverTemplate) ?? "classic"
+        coverPalette = try c.decodeIfPresent(String.self, forKey: .coverPalette) ?? "navy"
         pageTemplate = try c.decodeIfPresent(String.self, forKey: .pageTemplate) ?? "lined"
         deletedAt = try c.decodeIfPresent(Date.self, forKey: .deletedAt)
         folder = try c.decodeIfPresent(String.self, forKey: .folder)

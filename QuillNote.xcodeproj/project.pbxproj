@@ -37,6 +37,10 @@
 		A1000024000000000000024 /* LassoService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000024000000000000024 /* LassoService.swift */; };
 		A1000025000000000000025 /* StickerLibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000025000000000000025 /* StickerLibraryView.swift */; };
 		A1000026000000000000026 /* LassoOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000026000000000000026 /* LassoOverlay.swift */; };
+		A10000270000000000000027 /* TemplateModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000270000000000000027 /* TemplateModels.swift */; };
+		A10000280000000000000028 /* TemplateStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000280000000000000028 /* TemplateStore.swift */; };
+		A10000290000000000000029 /* CoverTemplateView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000290000000000000029 /* CoverTemplateView.swift */; };
+		A100002A000000000000002A /* TemplatePickerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200002A000000000000002A /* TemplatePickerSheet.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -71,6 +75,10 @@
 		A2000024000000000000024 /* LassoService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LassoService.swift; sourceTree = "<group>"; };
 		A2000025000000000000025 /* StickerLibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StickerLibraryView.swift; sourceTree = "<group>"; };
 		A2000026000000000000026 /* LassoOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LassoOverlay.swift; sourceTree = "<group>"; };
+		A20000270000000000000027 /* TemplateModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TemplateModels.swift; sourceTree = "<group>"; };
+		A20000280000000000000028 /* TemplateStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TemplateStore.swift; sourceTree = "<group>"; };
+		A20000290000000000000029 /* CoverTemplateView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoverTemplateView.swift; sourceTree = "<group>"; };
+		A200002A000000000000002A /* TemplatePickerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TemplatePickerSheet.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -137,6 +145,7 @@
 				A2000002000000000000002 /* NoteModels.swift */,
 				A2000003000000000000003 /* LibraryStore.swift */,
 				A2000006000000000000006 /* PenConfig.swift */,
+				A20000270000000000000027 /* TemplateModels.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -154,6 +163,8 @@
 				A2000022000000000000022 /* BackupView.swift */,
 				A2000025000000000000025 /* StickerLibraryView.swift */,
 				A2000026000000000000026 /* LassoOverlay.swift */,
+				A20000290000000000000029 /* CoverTemplateView.swift */,
+				A200002A000000000000002A /* TemplatePickerSheet.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -174,6 +185,7 @@
 				A2000021000000000000021 /* BackupService.swift */,
 				A2000023000000000000023 /* StickerStore.swift */,
 				A2000024000000000000024 /* LassoService.swift */,
+				A20000280000000000000028 /* TemplateStore.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -296,6 +308,10 @@
 			A1000024000000000000024 /* LassoService.swift in Sources */,
 			A1000025000000000000025 /* StickerLibraryView.swift in Sources */,
 			A1000026000000000000026 /* LassoOverlay.swift in Sources */,
+			A10000270000000000000027 /* TemplateModels.swift in Sources */,
+			A10000280000000000000028 /* TemplateStore.swift in Sources */,
+			A10000290000000000000029 /* CoverTemplateView.swift in Sources */,
+			A100002A000000000000002A /* TemplatePickerSheet.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -365,7 +381,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				MARKETING_VERSION = 1.74;
+				MARKETING_VERSION = 1.80;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -388,7 +404,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				MARKETING_VERSION = 1.74;
+				MARKETING_VERSION = 1.80;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};

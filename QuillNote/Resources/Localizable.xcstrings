@@ -1,6 +1,17 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
+    "%d 本笔记": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d 本笔记"
+          }
+        }
+      }
+    },
     "NAS 上还没有备份": {
       "comment": "",
       "localizations": {
@@ -56,6 +67,17 @@
         }
       }
     },
+    "三角": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "三角"
+          }
+        }
+      }
+    },
     "上传 %d 本": {
       "comment": "",
       "localizations": {
@@ -67,6 +89,17 @@
         }
       }
     },
+    "中图标": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中图标"
+          }
+        }
+      }
+    },
     "中锋": {
       "comment": "",
       "localizations": {
@@ -74,6 +107,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "中锋"
+          }
+        }
+      }
+    },
+    "乐谱本": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "乐谱本"
           }
         }
       }
@@ -133,6 +176,17 @@
         }
       }
     },
+    "从 NAS 强制恢复全部": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从 NAS 强制恢复全部"
+          }
+        }
+      }
+    },
     "从 NAS 恢复": {
       "comment": "",
       "localizations": {
@@ -144,6 +198,37 @@
         }
       }
     },
+    "例如：我的读书笔记": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "例如：我的读书笔记"
+          }
+        }
+      }
+    },
+    "保存": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存"
+          }
+        }
+      }
+    },
+    "保存并使用": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存并使用"
+          }
+        }
+      }
+    },
     "信任自签 HTTPS 证书": {
       "comment": "",
       "localizations": {
@@ -151,6 +236,39 @@
           "stringUnit": {
             "state": "translated",
             "value": "信任自签 HTTPS 证书"
+          }
+        }
+      }
+    },
+    "修改文件夹名称，其中的笔记本会同步更新。": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "修改文件夹名称，其中的笔记本会同步更新。"
+          }
+        }
+      }
+    },
+    "全选": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全选"
+          }
+        }
+      }
+    },
+    "全部笔记": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部笔记"
           }
         }
       }
@@ -177,6 +295,17 @@
         }
       }
     },
+    "列表": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "列表"
+          }
+        }
+      }
+    },
     "创建": {
       "comment": "",
       "localizations": {
@@ -199,6 +328,71 @@
         }
       }
     },
+    "删除云端备份": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除云端备份"
+          }
+        }
+      }
+    },
+    "删除后无法再回滚到该快照，确定删除？": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除后无法再回滚到该快照，确定删除？"
+          }
+        }
+      }
+    },
+    "删除后该备份将无法恢复，确定删除所选云端备份？": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除后该备份将无法恢复，确定删除所选云端备份？"
+          }
+        }
+      }
+    },
+    "删除文件夹": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除文件夹"
+          }
+        }
+      }
+    },
+    "删除本地快照": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除本地快照"
+          }
+        }
+      }
+    },
+    "删除模板": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除模板"
+          }
+        }
+      }
+    },
     "删除的笔记本会先放在这里": {
       "comment": "",
       "localizations": {
@@ -206,6 +400,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "删除的笔记本会先放在这里"
+          }
+        }
+      }
+    },
+    "剪切": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "剪切"
+          }
+        }
+      }
+    },
+    "剪贴板为空": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "剪贴板为空"
           }
         }
       }
@@ -232,6 +448,17 @@
         }
       }
     },
+    "叉号": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "叉号"
+          }
+        }
+      }
+    },
     "取消": {
       "comment": "",
       "localizations": {
@@ -250,6 +477,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "名称"
+          }
+        }
+      }
+    },
+    "商务简约": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "商务简约"
           }
         }
       }
@@ -276,6 +513,39 @@
         }
       }
     },
+    "回滚": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回滚"
+          }
+        }
+      }
+    },
+    "回滚到本地快照": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回滚到本地快照"
+          }
+        }
+      }
+    },
+    "图案与签名": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "图案与签名"
+          }
+        }
+      }
+    },
     "图片无法读取": {
       "comment": "",
       "localizations": {
@@ -283,6 +553,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "图片无法读取"
+          }
+        }
+      }
+    },
+    "圆形": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "圆形"
+          }
+        }
+      }
+    },
+    "在此处手写你的签名": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在此处手写你的签名"
           }
         }
       }
@@ -331,6 +623,16 @@
         }
       }
     },
+    "墨绿": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "墨绿"
+          }
+        }
+      }
+    },
     "备份": {
       "comment": "",
       "localizations": {
@@ -375,6 +677,17 @@
         }
       }
     },
+    "备份内容不完整（缺少主文件）": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "备份内容不完整（缺少主文件）"
+          }
+        }
+      }
+    },
     "备份完成：%@": {
       "comment": "",
       "localizations": {
@@ -408,6 +721,28 @@
         }
       }
     },
+    "复制": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制"
+          }
+        }
+      }
+    },
+    "大图标": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "大图标"
+          }
+        }
+      }
+    },
     "失败 %d 本": {
       "comment": "",
       "localizations": {
@@ -419,6 +754,27 @@
         }
       }
     },
+    "套用整套模板": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "套用整套模板"
+          }
+        }
+      }
+    },
+    "套索": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "套索"
+          }
+        }
+      }
+    },
     "好": {
       "comment": "",
       "localizations": {
@@ -426,6 +782,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "好"
+          }
+        }
+      }
+    },
+    "子弹笔记": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "子弹笔记"
           }
         }
       }
@@ -448,6 +814,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "密码"
+          }
+        }
+      }
+    },
+    "对勾": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "对勾"
           }
         }
       }
@@ -507,6 +884,26 @@
         }
       }
     },
+    "封面样式": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "封面样式"
+          }
+        }
+      }
+    },
+    "封面配色": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "封面配色"
+          }
+        }
+      }
+    },
     "将永久删除回收站中的所有笔记本，无法恢复。": {
       "comment": "",
       "localizations": {
@@ -514,6 +911,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "将永久删除回收站中的所有笔记本，无法恢复。"
+          }
+        }
+      }
+    },
+    "将用恢复前的本地快照替换当前书架，当前内容会先被隔离保存。继续？": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将用恢复前的本地快照替换当前书架，当前内容会先被隔离保存。继续？"
+          }
+        }
+      }
+    },
+    "小图标": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "小图标"
           }
         }
       }
@@ -529,6 +948,83 @@
         }
       }
     },
+    "已保存的签名": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已保存的签名"
+          }
+        }
+      }
+    },
+    "已保存签名「%@」": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已保存签名「%@」"
+          }
+        }
+      }
+    },
+    "已删除云端备份": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已删除云端备份"
+          }
+        }
+      }
+    },
+    "已删除本地快照": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已删除本地快照"
+          }
+        }
+      }
+    },
+    "已删除选中笔迹": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已删除选中笔迹"
+          }
+        }
+      }
+    },
+    "已剪切": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已剪切"
+          }
+        }
+      }
+    },
+    "已回滚到恢复前快照": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已回滚到恢复前快照"
+          }
+        }
+      }
+    },
     "已备份：%@": {
       "comment": "",
       "localizations": {
@@ -536,6 +1032,27 @@
           "stringUnit": {
             "state": "translated",
             "value": "已备份：%@"
+          }
+        }
+      }
+    },
+    "已复制": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已复制"
+          }
+        }
+      }
+    },
+    "已套用模板「%@」": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已套用模板「%@」"
           }
         }
       }
@@ -562,6 +1079,17 @@
         }
       }
     },
+    "已插入图案或签名，可用套索调整位置": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已插入图案或签名，可用套索调整位置"
+          }
+        }
+      }
+    },
     "已插入图片": {
       "comment": "",
       "localizations": {
@@ -569,6 +1097,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "已插入图片"
+          }
+        }
+      }
+    },
+    "已粘贴": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已粘贴"
+          }
+        }
+      }
+    },
+    "已选中 %d 笔": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已选中 %d 笔"
           }
         }
       }
@@ -584,6 +1134,17 @@
         }
       }
     },
+    "常用图案": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "常用图案"
+          }
+        }
+      }
+    },
     "开": {
       "comment": "",
       "localizations": {
@@ -591,6 +1152,39 @@
           "stringUnit": {
             "state": "translated",
             "value": "开"
+          }
+        }
+      }
+    },
+    "强制恢复": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "强制恢复"
+          }
+        }
+      }
+    },
+    "强制恢复全部": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "强制恢复全部"
+          }
+        }
+      }
+    },
+    "归档到": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "归档到"
           }
         }
       }
@@ -628,6 +1222,17 @@
         }
       }
     },
+    "恢复前本地快照": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复前本地快照"
+          }
+        }
+      }
+    },
     "恢复失败：%@": {
       "comment": "",
       "localizations": {
@@ -661,6 +1266,17 @@
         }
       }
     },
+    "我的签名": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "我的签名"
+          }
+        }
+      }
+    },
     "扁锋": {
       "comment": "",
       "localizations": {
@@ -672,6 +1288,38 @@
         }
       }
     },
+    "手写新签名": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手写新签名"
+          }
+        }
+      }
+    },
+    "手写签名": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手写签名"
+          }
+        }
+      }
+    },
+    "手账方格": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手账方格"
+          }
+        }
+      }
+    },
     "打包失败：%@": {
       "comment": "",
       "localizations": {
@@ -679,6 +1327,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "打包失败：%@"
+          }
+        }
+      }
+    },
+    "按修改时间": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按修改时间"
+          }
+        }
+      }
+    },
+    "按创建时间": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按创建时间"
+          }
+        }
+      }
+    },
+    "按标题": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按标题"
+          }
+        }
+      }
+    },
+    "排序": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "排序"
           }
         }
       }
@@ -727,6 +1419,39 @@
         }
       }
     },
+    "文件夹": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件夹"
+          }
+        }
+      }
+    },
+    "文件夹名称": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件夹名称"
+          }
+        }
+      }
+    },
+    "文件夹已存在或名称为空": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件夹已存在或名称为空"
+          }
+        }
+      }
+    },
     "新增 %d 本": {
       "comment": "",
       "localizations": {
@@ -734,6 +1459,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "新增 %d 本"
+          }
+        }
+      }
+    },
+    "新建文件夹": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新建文件夹"
           }
         }
       }
@@ -756,6 +1492,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "新建笔记本"
+          }
+        }
+      }
+    },
+    "方形": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "方形"
           }
         }
       }
@@ -804,6 +1551,17 @@
         }
       }
     },
+    "无法读取笔记本目录": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取笔记本目录"
+          }
+        }
+      }
+    },
     "日程": {
       "comment": "",
       "localizations": {
@@ -815,6 +1573,27 @@
         }
       }
     },
+    "日程规划": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "日程规划"
+          }
+        }
+      }
+    },
+    "星形": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "星形"
+          }
+        }
+      }
+    },
     "暂不支持格式 %@": {
       "comment": "",
       "localizations": {
@@ -822,6 +1601,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "暂不支持格式 %@"
+          }
+        }
+      }
+    },
+    "更换正文纸型": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更换正文纸型"
           }
         }
       }
@@ -870,6 +1659,16 @@
         }
       }
     },
+    "未命名模板": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未命名模板"
+          }
+        }
+      }
+    },
     "未命名笔记本": {
       "comment": "",
       "localizations": {
@@ -877,6 +1676,79 @@
           "stringUnit": {
             "state": "translated",
             "value": "未命名笔记本"
+          }
+        }
+      }
+    },
+    "未命名签名": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未命名签名"
+          }
+        }
+      }
+    },
+    "未归档": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未归档"
+          }
+        }
+      }
+    },
+    "未选中任何笔迹": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未选中任何笔迹"
+          }
+        }
+      }
+    },
+    "朱红": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "朱红"
+          }
+        }
+      }
+    },
+    "梅紫": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "梅紫"
+          }
+        }
+      }
+    },
+    "模板": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模板"
+          }
+        }
+      }
+    },
+    "模板名称": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模板名称"
           }
         }
       }
@@ -903,6 +1775,28 @@
         }
       }
     },
+    "正在删除备份…": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在删除备份…"
+          }
+        }
+      }
+    },
+    "正在回滚…": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在回滚…"
+          }
+        }
+      }
+    },
     "正在备份…": {
       "comment": "",
       "localizations": {
@@ -910,6 +1804,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在备份…"
+          }
+        }
+      }
+    },
+    "正在强制恢复…": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在强制恢复…"
           }
         }
       }
@@ -969,6 +1874,16 @@
         }
       }
     },
+    "正文：%@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正文：%@"
+          }
+        }
+      }
+    },
     "正方形": {
       "comment": "",
       "localizations": {
@@ -987,6 +1902,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "此笔记本将被永久删除，无法恢复。"
+          }
+        }
+      }
+    },
+    "每次恢复前会自动保存一份当前书架。若恢复后笔记异常，可点上方快照回滚。": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每次恢复前会自动保存一份当前书架。若恢复后笔记异常，可点上方快照回滚。"
+          }
+        }
+      }
+    },
+    "每次恢复前会自动保存一份当前书架。若恢复后笔记异常，可点快照回滚；向左滑动可删除快照。": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每次恢复前会自动保存一份当前书架。若恢复后笔记异常，可点快照回滚；向左滑动可删除快照。"
           }
         }
       }
@@ -1090,6 +2027,17 @@
         }
       }
     },
+    "点按恢复；向左滑动可删除备份。": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点按恢复；向左滑动可删除备份。"
+          }
+        }
+      }
+    },
     "点阵": {
       "comment": "",
       "localizations": {
@@ -1097,6 +2045,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "点阵"
+          }
+        }
+      }
+    },
+    "爱心": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "爱心"
+          }
+        }
+      }
+    },
+    "琥珀": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "琥珀"
+          }
+        }
+      }
+    },
+    "用云端最新的每本笔记覆盖本地全部笔记本（含本地较新的）。恢复前会自动做本地快照，可在下方回滚。继续？": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用云端最新的每本笔记覆盖本地全部笔记本（含本地较新的）。恢复前会自动做本地快照，可在下方回滚。继续？"
           }
         }
       }
@@ -1123,6 +2103,38 @@
         }
       }
     },
+    "石墨": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "石墨"
+          }
+        }
+      }
+    },
+    "移出到全部笔记": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移出到全部笔记"
+          }
+        }
+      }
+    },
+    "移动到文件夹": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移动到文件夹"
+          }
+        }
+      }
+    },
     "空白": {
       "comment": "",
       "localizations": {
@@ -1141,6 +2153,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "立即备份到 NAS"
+          }
+        }
+      }
+    },
+    "笔记": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "笔记"
           }
         }
       }
@@ -1178,6 +2201,17 @@
         }
       }
     },
+    "笔记本缺少主文件，已跳过备份": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "笔记本缺少主文件，已跳过备份"
+          }
+        }
+      }
+    },
     "笔锋": {
       "comment": "",
       "localizations": {
@@ -1185,6 +2219,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "笔锋"
+          }
+        }
+      }
+    },
+    "签名名称": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "签名名称"
           }
         }
       }
@@ -1200,6 +2245,17 @@
         }
       }
     },
+    "箭头": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "箭头"
+          }
+        }
+      }
+    },
     "粗细": {
       "comment": "",
       "localizations": {
@@ -1207,6 +2263,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "粗细"
+          }
+        }
+      }
+    },
+    "粘贴": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "粘贴"
           }
         }
       }
@@ -1233,6 +2300,47 @@
         }
       }
     },
+    "经典学习": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "经典学习"
+          }
+        }
+      }
+    },
+    "给签名起个名称": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "给签名起个名称"
+          }
+        }
+      }
+    },
+    "自定义": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自定义"
+          }
+        }
+      }
+    },
+    "自定义模板": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自定义模板"
+          }
+        }
+      }
+    },
     "自由": {
       "comment": "",
       "localizations": {
@@ -1244,6 +2352,27 @@
         }
       }
     },
+    "藏青": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "藏青"
+          }
+        }
+      }
+    },
+    "视图": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "视图"
+          }
+        }
+      }
+    },
     "解包失败：%@": {
       "comment": "",
       "localizations": {
@@ -1251,6 +2380,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "解包失败：%@"
+          }
+        }
+      }
+    },
+    "请先手写签名": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先手写签名"
+          }
+        }
+      }
+    },
+    "请先框选笔迹": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先框选笔迹"
           }
         }
       }
@@ -1299,6 +2450,17 @@
         }
       }
     },
+    "输入文件夹名称，创建后可把笔记本移入。": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入文件夹名称，创建后可把笔记本移入。"
+          }
+        }
+      }
+    },
     "还没有笔记": {
       "comment": "",
       "localizations": {
@@ -1306,6 +2468,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "还没有笔记"
+          }
+        }
+      }
+    },
+    "还没有签名，点上方手写新签名": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还没有签名，点上方手写新签名"
           }
         }
       }
@@ -1332,6 +2505,27 @@
         }
       }
     },
+    "退出套索": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "退出套索"
+          }
+        }
+      }
+    },
+    "选择模板": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择模板"
+          }
+        }
+      }
+    },
     "重做": {
       "comment": "",
       "localizations": {
@@ -1339,6 +2533,39 @@
           "stringUnit": {
             "state": "translated",
             "value": "重做"
+          }
+        }
+      }
+    },
+    "重命名": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重命名"
+          }
+        }
+      }
+    },
+    "重命名文件夹": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重命名文件夹"
+          }
+        }
+      }
+    },
+    "重命名签名": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重命名签名"
           }
         }
       }
@@ -1376,6 +2603,16 @@
         }
       }
     },
+    "预览": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "预览"
+          }
+        }
+      }
+    },
     "首个错误：%@": {
       "comment": "",
       "localizations": {
@@ -1383,963 +2620,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "首个错误：%@"
-          }
-        }
-      }
-    },
-    "笔记本缺少主文件，已跳过备份": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "笔记本缺少主文件，已跳过备份"
-          }
-        }
-      }
-    },
-    "无法读取笔记本目录": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "无法读取笔记本目录"
-          }
-        }
-      }
-    },
-    "备份内容不完整（缺少主文件）": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "备份内容不完整（缺少主文件）"
-          }
-        }
-      }
-    },
-    "恢复前本地快照": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "恢复前本地快照"
-          }
-        }
-      }
-    },
-    "每次恢复前会自动保存一份当前书架。若恢复后笔记异常，可点上方快照回滚。": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "每次恢复前会自动保存一份当前书架。若恢复后笔记异常，可点上方快照回滚。"
-          }
-        }
-      }
-    },
-    "回滚到本地快照": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "回滚到本地快照"
-          }
-        }
-      }
-    },
-    "将用恢复前的本地快照替换当前书架，当前内容会先被隔离保存。继续？": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "将用恢复前的本地快照替换当前书架，当前内容会先被隔离保存。继续？"
-          }
-        }
-      }
-    },
-    "回滚": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "回滚"
-          }
-        }
-      }
-    },
-    "正在回滚…": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在回滚…"
-          }
-        }
-      }
-    },
-    "已回滚到恢复前快照": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已回滚到恢复前快照"
-          }
-        }
-      }
-    },
-    "强制恢复全部": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "强制恢复全部"
-          }
-        }
-      }
-    },
-    "强制恢复": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "强制恢复"
-          }
-        }
-      }
-    },
-    "用云端最新的每本笔记覆盖本地全部笔记本（含本地较新的）。恢复前会自动做本地快照，可在下方回滚。继续？": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "用云端最新的每本笔记覆盖本地全部笔记本（含本地较新的）。恢复前会自动做本地快照，可在下方回滚。继续？"
-          }
-        }
-      }
-    },
-    "从 NAS 强制恢复全部": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "从 NAS 强制恢复全部"
-          }
-        }
-      }
-    },
-    "正在强制恢复…": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在强制恢复…"
-          }
-        }
-      }
-    },
-    "删除云端备份": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "删除云端备份"
-          }
-        }
-      }
-    },
-    "删除本地快照": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "删除本地快照"
-          }
-        }
-      }
-    },
-    "删除后该备份将无法恢复，确定删除所选云端备份？": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "删除后该备份将无法恢复，确定删除所选云端备份？"
-          }
-        }
-      }
-    },
-    "删除后无法再回滚到该快照，确定删除？": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "删除后无法再回滚到该快照，确定删除？"
-          }
-        }
-      }
-    },
-    "点按恢复；向左滑动可删除备份。": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "点按恢复；向左滑动可删除备份。"
-          }
-        }
-      }
-    },
-    "每次恢复前会自动保存一份当前书架。若恢复后笔记异常，可点快照回滚；向左滑动可删除快照。": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "每次恢复前会自动保存一份当前书架。若恢复后笔记异常，可点快照回滚；向左滑动可删除快照。"
-          }
-        }
-      }
-    },
-    "正在删除备份…": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在删除备份…"
-          }
-        }
-      }
-    },
-    "已删除云端备份": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已删除云端备份"
-          }
-        }
-      }
-    },
-    "已删除本地快照": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已删除本地快照"
-          }
-        }
-      }
-    },
-    "全部笔记": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "全部笔记"
-          }
-        }
-      }
-    },
-    "未归档": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "未归档"
-          }
-        }
-      }
-    },
-    "新建文件夹": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "新建文件夹"
-          }
-        }
-      }
-    },
-    "文件夹名称": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "文件夹名称"
-          }
-        }
-      }
-    },
-    "文件夹已存在或名称为空": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "文件夹已存在或名称为空"
-          }
-        }
-      }
-    },
-    "输入文件夹名称，创建后可把笔记本移入。": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "输入文件夹名称，创建后可把笔记本移入。"
-          }
-        }
-      }
-    },
-    "重命名文件夹": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "重命名文件夹"
-          }
-        }
-      }
-    },
-    "重命名": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "重命名"
-          }
-        }
-      }
-    },
-    "删除文件夹": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "删除文件夹"
-          }
-        }
-      }
-    },
-    "修改文件夹名称，其中的笔记本会同步更新。": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "修改文件夹名称，其中的笔记本会同步更新。"
-          }
-        }
-      }
-    },
-    "视图": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "视图"
-          }
-        }
-      }
-    },
-    "大图标": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "大图标"
-          }
-        }
-      }
-    },
-    "中图标": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "中图标"
-          }
-        }
-      }
-    },
-    "小图标": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "小图标"
-          }
-        }
-      }
-    },
-    "列表": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "列表"
-          }
-        }
-      }
-    },
-    "排序": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "排序"
-          }
-        }
-      }
-    },
-    "按修改时间": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "按修改时间"
-          }
-        }
-      }
-    },
-    "按创建时间": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "按创建时间"
-          }
-        }
-      }
-    },
-    "按标题": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "按标题"
-          }
-        }
-      }
-    },
-    "归档到": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "归档到"
-          }
-        }
-      }
-    },
-    "移动到文件夹": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "移动到文件夹"
-          }
-        }
-      }
-    },
-    "移出到全部笔记": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "移出到全部笔记"
-          }
-        }
-      }
-    },
-    "文件夹": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "文件夹"
-          }
-        }
-      }
-    },
-    "笔记": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "笔记"
-          }
-        }
-      }
-    },
-    "%d 本笔记": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%d 本笔记"
-          }
-        }
-      }
-    },
-    "三角": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "三角"
-          }
-        }
-      }
-    },
-    "保存": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "保存"
-          }
-        }
-      }
-    },
-    "全选": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "全选"
-          }
-        }
-      }
-    },
-    "剪切": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "剪切"
-          }
-        }
-      }
-    },
-    "剪贴板为空": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "剪贴板为空"
-          }
-        }
-      }
-    },
-    "叉号": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "叉号"
-          }
-        }
-      }
-    },
-    "图案与签名": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "图案与签名"
-          }
-        }
-      }
-    },
-    "圆形": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "圆形"
-          }
-        }
-      }
-    },
-    "在此处手写你的签名": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在此处手写你的签名"
-          }
-        }
-      }
-    },
-    "复制": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "复制"
-          }
-        }
-      }
-    },
-    "套索": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "套索"
-          }
-        }
-      }
-    },
-    "对勾": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "对勾"
-          }
-        }
-      }
-    },
-    "已保存的签名": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已保存的签名"
-          }
-        }
-      }
-    },
-    "已保存签名「%@」": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已保存签名「%@」"
-          }
-        }
-      }
-    },
-    "已删除选中笔迹": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已删除选中笔迹"
-          }
-        }
-      }
-    },
-    "已剪切": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已剪切"
-          }
-        }
-      }
-    },
-    "已复制": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已复制"
-          }
-        }
-      }
-    },
-    "已插入图案或签名，可用套索调整位置": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已插入图案或签名，可用套索调整位置"
-          }
-        }
-      }
-    },
-    "已粘贴": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已粘贴"
-          }
-        }
-      }
-    },
-    "已选中 %d 笔": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已选中 %d 笔"
-          }
-        }
-      }
-    },
-    "常用图案": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "常用图案"
-          }
-        }
-      }
-    },
-    "我的签名": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "我的签名"
-          }
-        }
-      }
-    },
-    "手写新签名": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "手写新签名"
-          }
-        }
-      }
-    },
-    "手写签名": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "手写签名"
-          }
-        }
-      }
-    },
-    "方形": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "方形"
-          }
-        }
-      }
-    },
-    "星形": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "星形"
-          }
-        }
-      }
-    },
-    "未命名签名": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "未命名签名"
-          }
-        }
-      }
-    },
-    "未选中任何笔迹": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "未选中任何笔迹"
-          }
-        }
-      }
-    },
-    "爱心": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "爱心"
-          }
-        }
-      }
-    },
-    "签名名称": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "签名名称"
-          }
-        }
-      }
-    },
-    "箭头": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "箭头"
-          }
-        }
-      }
-    },
-    "粘贴": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "粘贴"
-          }
-        }
-      }
-    },
-    "给签名起个名称": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "给签名起个名称"
-          }
-        }
-      }
-    },
-    "请先手写签名": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "请先手写签名"
-          }
-        }
-      }
-    },
-    "请先框选笔迹": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "请先框选笔迹"
-          }
-        }
-      }
-    },
-    "还没有签名，点上方手写新签名": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "还没有签名，点上方手写新签名"
-          }
-        }
-      }
-    },
-    "退出套索": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "退出套索"
-          }
-        }
-      }
-    },
-    "重命名签名": {
-      "comment": "",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "重命名签名"
           }
         }
       }

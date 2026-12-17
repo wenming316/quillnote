@@ -432,19 +432,19 @@ private struct NotebookCard: View {
     let mode: Int
     @EnvironmentObject var library: LibraryStore
 
-    private var iconSize: CGFloat { mode == 0 ? 56 : (mode == 2 ? 24 : 40) }
     private var coverHeight: CGFloat { mode == 0 ? 180 : (mode == 2 ? 84 : 130) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(Color.accentColor.opacity(0.15))
-                Image(systemName: "book.closed.fill")
-                    .font(.system(size: iconSize))
-                    .foregroundStyle(Color.accentColor)
-            }
-            .frame(height: coverHeight)
+            CoverTemplateView(cover: note.coverTemplate, palette: note.coverPalette,
+                              title: mode == 2 ? "" : note.title, showsTitle: mode != 2)
+                .aspectRatio(3 / 4, contentMode: .fill)
+                .frame(height: coverHeight)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12)
+                        .stroke(Color.gray.opacity(0.25), lineWidth: 0.8)
+                )
             Text(note.title)
                 .font(mode == 2 ? .caption.weight(.medium) : .subheadline.weight(.medium))
                 .lineLimit(1)
@@ -525,6 +525,10 @@ private struct NewNotebookSheet: View {
     @State private var title = ""
     @State private var folder: String
 
+    // 模板选择：默认取内置第一套（经典学习）。
+    @State private var selectedTemplate: NotebookTemplate = NotebookTemplate.builtins[0]
+    @State private var showingTemplateGallery = false
+
     init(initialFolder: String = "") {
         _folder = State(initialValue: initialFolder)
     }
@@ -535,6 +539,35 @@ private struct NewNotebookSheet: View {
                 Section(String(localized: "名称")) {
                     TextField(String(localized: "笔记本名称"), text: $title)
                 }
+
+                Section(String(localized: "模板")) {
+                    Button {
+                        showingTemplateGallery = true
+                    } label: {
+                        HStack(spacing: 12) {
+                            CoverTemplateView(cover: selectedTemplate.cover,
+                                              palette: selectedTemplate.palette,
+                                              title: "", showsTitle: false)
+                                .frame(width: 40, height: 54)
+                                .clipShape(RoundedRectangle(cornerRadius: 5))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(selectedTemplate.name)
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(.primary)
+                                Text("\(selectedTemplate.coverStyle.displayName) · \(selectedTemplate.pageStyle.displayName)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption)
+                                .foregroundStyle(.tertiary)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+
                 Section(String(localized: "文件夹")) {
                     Picker(String(localized: "归档到"), selection: $folder) {
                         Text(String(localized: "未归档")).tag("")
@@ -552,12 +585,23 @@ private struct NewNotebookSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(String(localized: "创建")) {
-                        _ = library.createNotebook(title: title, folder: folder.isEmpty ? nil : folder)
+                        _ = library.createNotebook(
+                            title: title,
+                            cover: selectedTemplate.coverStyle,
+                            palette: selectedTemplate.coverPalette,
+                            page: selectedTemplate.pageStyle,
+                            folder: folder.isEmpty ? nil : folder
+                        )
                         dismiss()
                     }
                 }
             }
+            .sheet(isPresented: $showingTemplateGallery) {
+                TemplateGalleryView { chosen in
+                    self.selectedTemplate = chosen
+                }
+            }
         }
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
     }
 }
