@@ -141,10 +141,12 @@ struct EditorView: View {
 
     private func addPage() {
         guard var nb = self.notebook else { return }
+        let insertAt = self.currentPageIndex + 1
         let newPage = Page(kind: .blank)
-        nb.pages.insert(newPage, at: self.currentPageIndex + 1)
+        nb.pages.insert(newPage, at: insertAt)
+        // 先切索引再持久化：只触发一次视图重建，避免中间态下画布被反复销毁/重建。
+        self.currentPageIndex = insertAt
         self.library.update(nb)
-        self.currentPageIndex += 1
     }
 
     private func changeTemplate(_ raw: String) {

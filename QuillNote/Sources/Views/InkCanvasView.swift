@@ -26,8 +26,8 @@ struct InkCanvasView: UIViewRepresentable {
         canvas.alwaysBounceVertical = false
         canvas.bouncesZoom = false
         context.coordinator.lastConfig = self.config
-        // 建立撤销基线：加载的笔迹作为起点，不进入撤销栈。
-        self.bridge.attach(canvas, initial: initial)
+        // 建立该页撤销基线：加载的笔迹作为起点，不进入撤销栈；历史按 pageID 隔离。
+        self.bridge.attach(canvas, pageID: self.pageID, initial: initial)
         return canvas
     }
 
@@ -44,7 +44,8 @@ struct InkCanvasView: UIViewRepresentable {
     /// 否则会在 SwiftUI 销毁视图的过程中触发 AttributeGraph 更新而闪退。
     static func dismantleUIView(_ canvas: PKCanvasView, coordinator: Coordinator) {
         coordinator.save(canvas.drawing)
-        coordinator.bridge.detachQuietly()
+        // 带画布身份校验：只断开当前正绑定的画布，避免换页时旧画布误清新画布引用。
+        coordinator.bridge.detachQuietly(canvas)
     }
 
     func makeCoordinator() -> Coordinator {
