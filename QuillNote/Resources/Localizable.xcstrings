@@ -3027,6 +3027,50 @@
           }
         }
       }
+    },
+    "复位缩放": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复位缩放"
+          }
+        }
+      }
+    },
+    "缩略栏": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "缩略栏"
+          }
+        }
+      }
+    },
+    "书签": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "书签"
+          }
+        }
+      }
+    },
+    "还没有书签，长按缩略页或点顶部书签按钮添加": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还没有书签，长按缩略页或点顶部书签按钮添加"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

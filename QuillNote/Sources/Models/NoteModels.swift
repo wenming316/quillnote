@@ -110,11 +110,17 @@ struct Page: Codable, Identifiable, Equatable {
     /// 导入文档页：原始文件（PDF）在笔记本目录内的文件名 + 页码。
     var sourceFile: String?
     var sourcePage: Int?
+    /// 是否为书签/收藏页（快速定位用）。旧数据缺省 false。
+    var isBookmarked: Bool
 
     enum Kind: String, Codable, Equatable {
         case blank      // 空白/模板纸，纯手写
         case document   // PDF/docx/txt 导入页，底下是渲染内容，上面可手写
         case image      // 插入的图片页
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, kind, inkFile, sourceFile, sourcePage, isBookmarked
     }
 
     init(id: UUID = UUID(), kind: Kind = .blank) {
@@ -123,6 +129,18 @@ struct Page: Codable, Identifiable, Equatable {
         self.inkFile = nil
         self.sourceFile = nil
         self.sourcePage = nil
+        self.isBookmarked = false
+    }
+
+    /// 兼容旧数据：旧 notebook.json 没有 isBookmarked 字段时按 false 解码。
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        kind = try c.decode(Kind.self, forKey: .kind)
+        inkFile = try c.decodeIfPresent(String.self, forKey: .inkFile)
+        sourceFile = try c.decodeIfPresent(String.self, forKey: .sourceFile)
+        sourcePage = try c.decodeIfPresent(Int.self, forKey: .sourcePage)
+        isBookmarked = try c.decodeIfPresent(Bool.self, forKey: .isBookmarked) ?? false
     }
 }
 

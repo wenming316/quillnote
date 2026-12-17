@@ -35,6 +35,14 @@ struct EditorView: View {
     @State private var notice: String?
     @StateObject private var stickerStore = StickerStore()
 
+    // 左侧缩略栏（显示状态持久化，缩放复位令牌）
+    @AppStorage("qn.thumbnailSidebar.visible") private var showThumbnails = true
+    @State private var resetZoomToken: Int = 0
+
+    // 缩略图缓存与书签跳转
+    @StateObject private var thumbCache = ThumbnailCache()
+    @State private var showBookmarkJump = false
+
     // 文字层
     @State private var textMode = false
     @State private var editingText: TextAnnotation?
@@ -92,6 +100,26 @@ struct EditorView: View {
                     Image(systemName: "plus.circle.fill")
                 }
                 .accessibilityLabel(String(localized: "添加"))
+
+                // 缩放复位：把整页缩放回 1x。
+                Button { self.resetZoomToken += 1 } label: {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                }
+                .accessibilityLabel(String(localized: "复位缩放"))
+
+                // 缩略栏显示/隐藏。
+                Button { self.showThumbnails.toggle() } label: {
+                    Image(systemName: self.showThumbnails ? "sidebar.left" : "sidebar.left")
+                        .foregroundStyle(self.showThumbnails ? Color.accentColor : Color.primary)
+                }
+                .accessibilityLabel(String(localized: "缩略栏"))
+
+                // 当前页书签切换。
+                Button { self.toggleBookmarkCurrent() } label: {
+                    Image(systemName: (self.currentPage?.isBookmarked ?? false) ? "bookmark.fill" : "bookmark")
+                        .foregroundStyle((self.currentPage?.isBookmarked ?? false) ? Color.accentColor : Color.primary)
+                }
+                .accessibilityLabel(String(localized: "书签"))
 
                 Button { self.toggleLasso() } label: {
                     Image(systemName: self.lassoActive ? "lasso.brightblend" : "lasso")
@@ -267,74 +295,100 @@ struct EditorView: View {
 
     @ViewBuilder
     private func editorContent(notebook nb: Notebook, page: Page) -> some View {
-        VStack(spacing: 0) {
-            ZStack(alignment: .topLeading) {
-                // 空白页用纸型背景；文档/图片页渲染素材图。批注层不变，走同一套稳定逻辑。
-                if page.kind == .blank {
-                    PaperBackground(template: nb.pageTemplate,
-                                    gridSpacing: CGFloat(nb.gridSpacing),
-                                    lineSpacing: CGFloat(nb.lineSpacing),
-                                    musicSpacing: CGFloat(nb.lineSpacing) / 4)
-                } else {
-                    AssetPageBackground(page: page, store: self.documentStore)
-                        .id(page.id)
-                }
-                InkCanvasView(
-                    pageID: page.id,
-                    config: self.config,
-                    bridge: self.bridge,
-                    onSave: { drawing, pageID, size in
-                        self.inkStore.save(drawing, pageID: pageID)
-                        self.inkStore.saveCanvasSize(size, pageID: pageID)
-                    },
-                    load: { pageID in
-                        self.inkStore.load(pageID: pageID)
-                    },
-                    lassoActive: self.lassoActive,
-                    onPageSwipe: { delta in
-                        self.goPage(self.currentPageIndex + delta)
-                    }
+        HStack(spacing: 0) {
+            // 左侧缩略栏：可隐藏，点按跳页，长按切换书签。
+            if self.showThumbnails {
+                ThumbnailSidebar(
+                    notebook: nb,
+                    currentIndex: self.$currentPageIndex,
+                    cache: self.thumbCache,
+                    inkStore: self.inkStore,
+                    documentStore: self.documentStore,
+                    textStore: self.textStore,
+                    onSelect: { idx in self.goPage(idx) },
+                    onToggleBookmark: { id in self.toggleBookmark(id, in: nb) }
                 )
-                // 换页强制销毁重建，确保加载的是新页笔迹、旧页在 dismantle 时落盘。
-                .id(page.id)
-
-                // 套索覆盖层：套索模式下接管手势与选中编辑。
-                if self.lassoActive {
-                    LassoOverlay(
-                        bridge: self.bridge,
-                        selection: self.$lassoSelection,
-                        clipboard: self.$lassoClipboard,
-                        close: { self.lassoActive = false },
-                        notify: { msg in self.notice = msg }
-                    )
-                    .id(page.id)
-                }
-
-                // 文字层：文字模式下叠加文字对象，可拖动/点按编辑。
-                if self.textMode && !self.lassoActive {
-                    TextOverlayView(
-                        pageID: page.id,
-                        store: self.textStore,
-                        textMode: true,
-                        onRequestEdit: { item in self.editingText = item }
-                    )
-                    .id(page.id)
-                }
+                .frame(width: 96)
+                .transition(.move(edge: .leading))
             }
-            .clipped()
 
-            Divider()
-            InkToolbar(
-                config: self.$config,
-                canUndo: self.bridge.canUndo,
-                canRedo: self.bridge.canRedo,
-                onUndo: { self.bridge.undo() },
-                onRedo: { self.bridge.redo() },
-                onClear: { self.bridge.clear() }
-            )
+            VStack(spacing: 0) {
+                ZStack(alignment: .topLeading) {
+                    // 空白页用纸型背景；文档/图片页渲染素材图。批注层不变，走同一套稳定逻辑。
+                    if page.kind == .blank {
+                        PaperBackground(template: nb.pageTemplate,
+                                        gridSpacing: CGFloat(nb.gridSpacing),
+                                        lineSpacing: CGFloat(nb.lineSpacing),
+                                        musicSpacing: CGFloat(nb.lineSpacing) / 4)
+                    } else {
+                        AssetPageBackground(page: page, store: self.documentStore)
+                            .id(page.id)
+                    }
+                    InkCanvasView(
+                        pageID: page.id,
+                        config: self.config,
+                        bridge: self.bridge,
+                        onSave: { drawing, pageID, size in
+                            self.inkStore.save(drawing, pageID: pageID)
+                            self.inkStore.saveCanvasSize(size, pageID: pageID)
+                            // 笔迹变化后让该页缩略图缓存失效，下次显示时重生成。
+                            self.thumbCache.invalidate(pageID: pageID)
+                        },
+                        load: { pageID in
+                            self.inkStore.load(pageID: pageID)
+                        },
+                        lassoActive: self.lassoActive,
+                        onPageSwipe: { delta in
+                            self.goPage(self.currentPageIndex + delta)
+                        },
+                        resetZoomToken: self.resetZoomToken
+                    )
+                    // 换页强制销毁重建，确保加载的是新页笔迹、旧页在 dismantle 时落盘。
+                    .id(page.id)
+
+                    // 套索覆盖层：套索模式下接管手势与选中编辑。
+                    if self.lassoActive {
+                        LassoOverlay(
+                            bridge: self.bridge,
+                            selection: self.$lassoSelection,
+                            clipboard: self.$lassoClipboard,
+                            close: { self.lassoActive = false },
+                            notify: { msg in self.notice = msg }
+                        )
+                        .id(page.id)
+                    }
+
+                    // 文字层：文字模式下叠加文字对象，可拖动/点按编辑。
+                    if self.textMode && !self.lassoActive {
+                        TextOverlayView(
+                            pageID: page.id,
+                            store: self.textStore,
+                            textMode: true,
+                            onRequestEdit: { item in self.editingText = item }
+                        )
+                        .id(page.id)
+                    }
+                }
+                .clipped()
+
+                Divider()
+                InkToolbar(
+                    config: self.$config,
+                    canUndo: self.bridge.canUndo,
+                    canRedo: self.bridge.canRedo,
+                    onUndo: { self.bridge.undo() },
+                    onRedo: { self.bridge.redo() },
+                    onClear: { self.bridge.clear() }
+                )
+            }
         }
         .safeAreaInset(edge: .bottom) {
             self.pageNavigationBar(pageCount: nb.pages.count)
+        }
+        .sheet(isPresented: self.$showBookmarkJump) {
+            if let nb = self.notebook {
+                BookmarkJumpSheet(notebook: nb) { idx in self.goPage(idx) }
+            }
         }
     }
 
@@ -353,6 +407,12 @@ struct EditorView: View {
                 Image(systemName: "chevron.right")
             }
             .disabled(self.currentPageIndex >= pageCount - 1)
+
+            // 书签快速定位：列出所有已收藏页面，点按直达。
+            Button { self.showBookmarkJump = true } label: {
+                Image(systemName: "bookmark")
+            }
+            .disabled((self.notebook?.pages.filter { $0.isBookmarked }.isEmpty ?? true))
 
             Spacer()
             Text(AppVersion.display).font(.caption2).foregroundStyle(.tertiary)
@@ -378,6 +438,20 @@ struct EditorView: View {
         guard let nb = self.notebook, index >= 0, index < nb.pages.count, index != self.currentPageIndex else { return }
         // 旧页画布会因 .id 变化触发 dismantleUIView 自动保存，这里只切索引。
         self.currentPageIndex = index
+    }
+
+    /// 切换当前页的书签状态。
+    private func toggleBookmarkCurrent() {
+        guard let nb = self.notebook, self.currentPageIndex < nb.pages.count else { return }
+        self.toggleBookmark(nb.pages[self.currentPageIndex].id, in: nb)
+    }
+
+    /// 按稳定 page.id 切换某页书签，写回资料库。
+    private func toggleBookmark(_ pageID: UUID, in nb: Notebook) {
+        guard let idx = nb.pages.firstIndex(where: { $0.id == pageID }) else { return }
+        var changed = nb
+        changed.pages[idx].isBookmarked.toggle()
+        self.library.update(changed)
     }
 
     private func addPage() {
@@ -594,6 +668,15 @@ private struct PageListView: View {
 
                             Spacer()
 
+                            // 书签切换。
+                            Button {
+                                self.toggleBookmark(id: page.id, in: nb)
+                            } label: {
+                                Image(systemName: page.isBookmarked ? "bookmark.fill" : "bookmark")
+                                    .foregroundStyle(page.isBookmarked ? Color.accentColor : Color.secondary)
+                            }
+                            .buttonStyle(.plain)
+
                             // 明确的删除按钮：按稳定 page.id 删除，不依赖 List 的索引集合。
                             Button(role: .destructive) {
                                 self.deletePage(id: page.id, in: nb)
@@ -614,6 +697,14 @@ private struct PageListView: View {
             }
         }
         .presentationDetents([.medium])
+    }
+
+    /// 按稳定 id 切换单页书签。
+    private func toggleBookmark(id: UUID, in nb: Notebook) {
+        guard let idx = nb.pages.firstIndex(where: { $0.id == id }) else { return }
+        var changed = nb
+        changed.pages[idx].isBookmarked.toggle()
+        self.library.update(changed)
     }
 
     /// 按稳定 id 删除单页，避免依赖 List 索引集合。
@@ -723,5 +814,156 @@ private struct PaperTemplatePreview: View {
             }
             .stroke(Color.gray.opacity(0.5), lineWidth: 0.8)
         }
+    }
+}
+
+// MARK: - 左侧缩略栏 / 缩略图缓存 / 书签跳转
+
+/// 页面缩略图缓存：后台异步生成，按 pageID 存储；笔迹变化时使单页失效。
+private final class ThumbnailCache: ObservableObject {
+    @Published private(set) var images: [UUID: UIImage] = [:]
+    /// 正在生成中的页，避免重复任务。
+    private var generating: Set<UUID> = []
+
+    func image(for pageID: UUID) -> UIImage? { images[pageID] }
+
+    /// 让某页缩略图失效（笔迹改动后调用），下次显示重新生成。
+    func invalidate(pageID: UUID) {
+        images.removeValue(forKey: pageID)
+    }
+
+    /// 确保某页缩略图存在；不存在则后台生成后回主线程发布。
+    func ensure(page: Page, notebook: Notebook, inkStore: InkStore,
+                documentStore: DocumentStore, textStore: TextStore?) {
+        guard images[page.id] == nil, !generating.contains(page.id) else { return }
+        generating.insert(page.id)
+        // 捕获值快照，后台合成（UIKit 图像渲染可在后台线程）。
+        DispatchQueue.global(qos: .userInitiated).async {
+            let img = NotebookExporter.thumbnail(
+                for: page, notebook: notebook, inkStore: inkStore,
+                documentStore: documentStore, textStore: textStore
+            )
+            DispatchQueue.main.async {
+                self.generating.remove(page.id)
+                self.images[page.id] = img
+            }
+        }
+    }
+}
+
+/// 左侧缩略栏：纵向滚动显示每页缩略图，点按跳页、长按切换书签，当前页高亮。
+private struct ThumbnailSidebar: View {
+    let notebook: Notebook
+    @Binding var currentIndex: Int
+    @ObservedObject var cache: ThumbnailCache
+    let inkStore: InkStore
+    let documentStore: DocumentStore
+    let textStore: TextStore?
+    let onSelect: (Int) -> Void
+    let onToggleBookmark: (UUID) -> Void
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: 12) {
+                ForEach(Array(notebook.pages.enumerated()), id: \.element.id) { i, page in
+                    let isCurrent = i == self.currentIndex
+                    VStack(spacing: 4) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 4)
+                                .fill(Color.white)
+                                .shadow(radius: 1)
+                            if let img = self.cache.image(for: page.id) {
+                                Image(uiImage: img)
+                                    .resizable()
+                                    .scaledToFit()
+                                    .padding(2)
+                            } else {
+                                ProgressView()
+                                    .controlSize(.small)
+                            }
+                        }
+                        .frame(width: 78, height: 104)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 4)
+                                .stroke(isCurrent ? Color.accentColor : Color.clear, lineWidth: 2.5)
+                        )
+                        .overlay(alignment: .topTrailing) {
+                            if page.isBookmarked {
+                                Image(systemName: "bookmark.fill")
+                                    .font(.caption)
+                                    .foregroundStyle(Color.accentColor)
+                                    .padding(3)
+                            }
+                        }
+                        Text("\(i + 1)")
+                            .font(.caption2)
+                            .foregroundStyle(isCurrent ? Color.accentColor : Color.secondary)
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture { self.onSelect(i) }
+                    .onLongPressGesture { self.onToggleBookmark(page.id) }
+                    .onAppear {
+                        self.cache.ensure(page: page, notebook: notebook,
+                                          inkStore: self.inkStore,
+                                          documentStore: self.documentStore,
+                                          textStore: self.textStore)
+                    }
+                }
+            }
+            .padding(.vertical, 10)
+        }
+        .background(Color(uiColor: .systemGroupedBackground))
+    }
+}
+
+/// 书签快速跳转面板：列出所有已收藏页面，点按直达。
+private struct BookmarkJumpSheet: View {
+    let notebook: Notebook
+    let onPick: (Int) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    private var bookmarked: [(Int, Page)] {
+        notebook.pages.enumerated().filter { $0.element.isBookmarked }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if bookmarked.isEmpty {
+                    Text(String(localized: "还没有书签，长按缩略页或点顶部书签按钮添加"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(bookmarked, id: \.1.id) { pair in
+                    let idx = pair.0
+                    let page = pair.1
+                    Button {
+                        self.onPick(idx)
+                        self.dismiss()
+                    } label: {
+                        HStack {
+                            Image(systemName: "bookmark.fill")
+                                .foregroundStyle(Color.accentColor)
+                            Text(String(localized: "第 \(idx + 1) 页"))
+                            if let f = page.sourceFile, (page.kind == .document || page.kind == .image) {
+                                Text((f as NSString).lastPathComponent)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .navigationTitle(String(localized: "书签"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(String(localized: "完成")) { self.dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium])
     }
 }

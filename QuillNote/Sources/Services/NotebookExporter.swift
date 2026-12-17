@@ -84,6 +84,31 @@ enum NotebookExporter {
         return url
     }
 
+    /// 生成页面缩略图（供左侧缩略栏用）：复用与导出完全相同的合成逻辑，
+    /// 再整体等比缩小，确保缩略图与最终 PDF 视觉一致。
+    static func thumbnail(for page: Page, notebook: Notebook, inkStore: InkStore,
+                          documentStore: DocumentStore, textStore: TextStore?,
+                          maxSide: CGFloat = 180) -> UIImage {
+        let canvasSize = inkStore.canvasSize(for: page.id) ?? fallbackCanvas
+        let canvasRect = CGRect(origin: .zero, size: canvasSize)
+        let full = compositeImage(for: page, notebook: notebook, inkStore: inkStore,
+                                  documentStore: documentStore, textStore: textStore,
+                                  canvasRect: canvasRect)
+        let s = full.size
+        guard s.width > 0, s.height > 0 else { return UIImage() }
+        let scale = min(maxSide / s.width, maxSide / s.height)
+        let target = CGSize(width: max(1, s.width * scale), height: max(1, s.height * scale))
+        let fmt = UIGraphicsImageRendererFormat()
+        fmt.opaque = true
+        let renderer = UIGraphicsImageRenderer(size: target, format: fmt)
+        return renderer.image { ctx in
+            let cg = ctx.cgContext
+            cg.setFillColor(UIColor.white.cgColor)
+            cg.fill(CGRect(origin: .zero, size: target))
+            full.draw(in: CGRect(origin: .zero, size: target))
+        }
+    }
+
     /// 合成单页：白底 + 底图/纸型 + 笔迹（笔迹坐标与画布坐标 1:1）。
     private static func compositeImage(for page: Page, notebook: Notebook,
                                        inkStore: InkStore, documentStore: DocumentStore,

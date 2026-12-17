@@ -18,6 +18,10 @@ struct InkCanvasView: UIViewRepresentable {
     var lassoActive: Bool = false
     /// 双指左右滑动翻页回调：+1 下一页、-1 上一页。单指留给 PencilKit 手写。
     var onPageSwipe: ((Int) -> Void)? = nil
+    /// 双指捏合整页缩放：1x~4x（PencilKit 原生 scroll zoom，笔迹坐标不变）。
+    var zoomEnabled: Bool = true
+    /// 复位缩放令牌：父视图递增此值将画布缩放回 1x。
+    var resetZoomToken: Int = 0
 
     func makeUIView(context: Context) -> PKCanvasView {
         let canvas = PKCanvasView()
@@ -31,6 +35,13 @@ struct InkCanvasView: UIViewRepresentable {
         canvas.delegate = context.coordinator
         canvas.alwaysBounceVertical = false
         canvas.bouncesZoom = false
+        // 整页自由缩放：PencilKit 作为 UIScrollView 原生支持 pinch zoom，
+        // 缩放只改变显示，PKDrawing 存的坐标与 onSave 的 bounds.size 均不变，
+        // 因此不影响导出对齐与笔迹落盘。
+        canvas.isScrollEnabled = self.zoomEnabled
+        canvas.minimumZoomScale = self.zoomEnabled ? 1.0 : 1.0
+        canvas.maximumZoomScale = self.zoomEnabled ? 4.0 : 1.0
+        context.coordinator.lastResetToken = self.resetZoomToken
         context.coordinator.lastConfig = self.config
         // 注入落盘回调：供套索/插入等程序化改动复用同一保存路径。
         let pageID = self.pageID
@@ -60,6 +71,11 @@ struct InkCanvasView: UIViewRepresentable {
         if canvas.isUserInteractionEnabled == self.lassoActive {
             canvas.isUserInteractionEnabled = !self.lassoActive
         }
+        // 复位缩放：令牌变化时把画布缩放动画回 1x。
+        if context.coordinator.lastResetToken != self.resetZoomToken {
+            context.coordinator.lastResetToken = self.resetZoomToken
+            canvas.setZoomScale(1.0, animated: true)
+        }
         context.coordinator.onPageSwipe = self.onPageSwipe
     }
 
@@ -83,6 +99,7 @@ struct InkCanvasView: UIViewRepresentable {
         let save: (PKDrawing, CGSize) -> Void
         var lastConfig: PenConfig?
         var onPageSwipe: ((Int) -> Void)?
+        var lastResetToken: Int = 0
 
         init(pageID: UUID, bridge: CanvasBridge, save: @escaping (PKDrawing, CGSize) -> Void) {
             self.pageID = pageID
@@ -109,8 +126,11 @@ struct InkCanvasView: UIViewRepresentable {
         }
 
         /// 双指水平滑动翻页：阈值与方向判定与旧逻辑一致。
+        /// 放大状态（zoomScale>1）下让位给原生平移，不翻页，避免缩放后误触翻页。
         @objc func handleTwoFingerPan(_ pan: UIPanGestureRecognizer) {
             guard pan.state == .ended, let view = pan.view else { return }
+            let canvas = view as? PKCanvasView
+            if let canvas, canvas.zoomScale > 1.01 { return }
             let d = pan.translation(in: view)
             guard abs(d.x) > 70, abs(d.x) > abs(d.y) * 1.5 else { return }
             self.onPageSwipe?(d.x < 0 ? 1 : -1)
