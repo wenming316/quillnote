@@ -5,6 +5,7 @@ import SwiftUI
 /// 目录结构：Documents/QuillNote/notebooks/<uuid>/notebook.json + 资源文件
 final class LibraryStore: ObservableObject {
     @Published private(set) var notebooks: [Notebook] = []
+    @Published private(set) var folders: [String] = []
     @Published private(set) var isReady = false
 
     private let fileManager = FileManager.default
@@ -15,6 +16,8 @@ final class LibraryStore: ObservableObject {
         root = docs.appendingPathComponent("QuillNote", isDirectory: true)
         load()
     }
+
+    private var foldersURL: URL { root.appendingPathComponent("folders.json") }
 
     // MARK: - 路径
 
@@ -35,7 +38,79 @@ final class LibraryStore: ObservableObject {
     private func load() {
         ensureDirs()
         notebooks = readAllNotebooks()
+        loadFolders()
         isReady = true
+    }
+
+    // MARK: - 文件夹
+
+    /// 读取文件夹定义，并合并笔记本中出现的 folder（兼容旧备份未含 folders.json 的情况）。
+    private func loadFolders() {
+        var names: [String] = []
+        if let data = try? Data(contentsOf: foldersURL),
+           let decoded = try? JSONDecoder().decode([String].self, from: data) {
+            names = decoded
+        }
+        for note in notebooks {
+            if let f = note.folder, !f.isEmpty, !names.contains(f) { names.append(f) }
+        }
+        folders = names.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    }
+
+    private func persistFolders() {
+        ensureDirs()
+        if let data = try? JSONEncoder().encode(folders) {
+            try? data.write(to: foldersURL, options: .atomic)
+        }
+    }
+
+    /// 新建文件夹（同名则失败）。
+    @discardableResult
+    func createFolder(name: String) -> Bool {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !folders.contains(trimmed) else { return false }
+        folders.append(trimmed)
+        folders.sort { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+        persistFolders()
+        return true
+    }
+
+    /// 重命名文件夹（同步更新其中的笔记本）。
+    func renameFolder(from old: String, to new: String) {
+        let trimmed = new.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != old, folders.contains(old), !folders.contains(trimmed) else { return }
+        folders = folders.map { $0 == old ? trimmed : $0 }
+        folders.sort { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+        persistFolders()
+        for note in notebooks where note.folder == old {
+            var changed = note
+            changed.folder = trimmed
+            update(changed)
+        }
+    }
+
+    /// 删除文件夹（仅移除文件夹定义，里面的笔记本移为未归档，不删除笔记）。
+    func deleteFolder(_ name: String) {
+        folders.removeAll { $0 == name }
+        persistFolders()
+        for note in notebooks where note.folder == name {
+            var changed = note
+            changed.folder = nil
+            update(changed)
+        }
+    }
+
+    /// 把笔记本移入文件夹；folder 为 nil 表示移出到“全部笔记”。
+    func moveNotebook(_ id: UUID, to folder: String?) {
+        guard var note = notebooks.first(where: { $0.id == id }) else { return }
+        note.folder = folder
+        update(note)
+        loadFolders()
+    }
+
+    /// 某文件夹下的笔记本（未删除）。
+    func notebooks(in folder: String?) -> [Notebook] {
+        activeNotebooks.filter { $0.folder == folder }
     }
 
     /// 从每个 <uuid> 子目录里读取 notebook.json（文件实际存放位置）。
@@ -76,6 +151,7 @@ final class LibraryStore: ObservableObject {
     /// 供外部（如 NAS 恢复写盘后）强制从磁盘重载笔记本列表。
     func reloadFromDisk() {
         refresh()
+        loadFolders()
     }
 
     /// 资料库根目录（供整库备份/恢复使用）。
@@ -85,8 +161,9 @@ final class LibraryStore: ObservableObject {
 
     @discardableResult
     func createNotebook(title: String = "", cover: CoverTemplate = .classic,
-                        page: PageTemplate = .lined) -> Notebook {
-        var note = Notebook(title: title, coverTemplate: cover.rawValue, pageTemplate: page.rawValue)
+                        page: PageTemplate = .lined, folder: String? = nil) -> Notebook {
+        var note = Notebook(title: title, coverTemplate: cover.rawValue,
+                            pageTemplate: page.rawValue, folder: folder)
         note.pages = [Page()]
         persist(note)
         notebooks.insert(note, at: 0)

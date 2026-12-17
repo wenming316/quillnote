@@ -12,11 +12,13 @@ struct Notebook: Codable, Identifiable, Equatable {
     var pageTemplate: String
     /// 软删除时间；nil 表示在书架，非 nil 表示在回收站。
     var deletedAt: Date?
+    /// 所属文件夹名；nil/空 表示未归档（在“全部笔记”）。
+    var folder: String?
     /// 页面元信息（顺序即显示顺序）。
     var pages: [Page]
 
     init(id: UUID = UUID(), title: String = "", coverTemplate: String = "classic",
-         pageTemplate: String = "lined") {
+         pageTemplate: String = "lined", folder: String? = nil) {
         self.id = id
         self.title = title.isEmpty ? String(localized: "未命名笔记本") : title
         self.createdAt = Date()
@@ -24,7 +26,26 @@ struct Notebook: Codable, Identifiable, Equatable {
         self.coverTemplate = coverTemplate
         self.pageTemplate = pageTemplate
         self.deletedAt = nil
+        self.folder = folder
         self.pages = []
+    }
+
+    /// 兼容旧数据：旧 notebook.json 没有 folder 字段时按 nil 解码，避免整个资料库读取失败。
+    enum CodingKeys: String, CodingKey {
+        case id, title, createdAt, modifiedAt, coverTemplate, pageTemplate, deletedAt, folder, pages
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        title = try c.decode(String.self, forKey: .title)
+        createdAt = try c.decode(Date.self, forKey: .createdAt)
+        modifiedAt = try c.decode(Date.self, forKey: .modifiedAt)
+        coverTemplate = try c.decodeIfPresent(String.self, forKey: .coverTemplate) ?? "classic"
+        pageTemplate = try c.decodeIfPresent(String.self, forKey: .pageTemplate) ?? "lined"
+        deletedAt = try c.decodeIfPresent(Date.self, forKey: .deletedAt)
+        folder = try c.decodeIfPresent(String.self, forKey: .folder)
+        pages = try c.decodeIfPresent([Page].self, forKey: .pages) ?? []
     }
 
     var isTrashed: Bool { deletedAt != nil }

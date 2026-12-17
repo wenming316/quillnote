@@ -278,6 +278,19 @@ enum BackupService {
             .sorted { $0 > $1 }
     }
 
+    /// 删除一个本地快照。
+    static func deleteSnapshot(name: String, root: URL) {
+        // 校验前缀，避免误删其它目录。
+        guard name.hasPrefix("restore-snapshot-") else { return }
+        let snap = root.appendingPathComponent(".qn-\(name)", isDirectory: true)
+        try? FileManager.default.removeItem(at: snap)
+    }
+
+    /// 删除 NAS 上的一个备份文件。
+    static func deleteRemoteBackup(file: WebDAVClient.RemoteFile, client: WebDAVClient) async throws {
+        try await client.delete(file.name)
+    }
+
     /// 把某个本地快照回滚为当前书架（安全替换：先隔离现状，失败可退回）。
     static func rollbackToSnapshot(name: String, root: URL) throws {
         let fm = FileManager.default

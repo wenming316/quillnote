@@ -20,6 +20,8 @@ struct BackupView: View {
     @State private var didLoadPassword = false
     @State private var localSnapshots: [String] = []
     @State private var confirmingRollback: String?
+    @State private var confirmingDeleteBackup: WebDAVClient.RemoteFile?
+    @State private var confirmingDeleteSnapshot: String?
 
     private let keychainService = "QuillNote.NASBackup"
 
@@ -77,6 +79,30 @@ struct BackupView: View {
             }
         } message: {
             Text(String(localized: "将用恢复前的本地快照替换当前书架，当前内容会先被隔离保存。继续？"))
+        }
+        .alert(String(localized: "删除云端备份"), isPresented: .init(
+            get: { confirmingDeleteBackup != nil },
+            set: { if !$0 { confirmingDeleteBackup = nil } }
+        )) {
+            Button(String(localized: "取消"), role: .cancel) { confirmingDeleteBackup = nil }
+            Button(String(localized: "删除"), role: .destructive) {
+                if let file = confirmingDeleteBackup { deleteBackupAndReport(file) }
+                confirmingDeleteBackup = nil
+            }
+        } message: {
+            Text(String(localized: "删除后该备份将无法恢复，确定删除所选云端备份？"))
+        }
+        .alert(String(localized: "删除本地快照"), isPresented: .init(
+            get: { confirmingDeleteSnapshot != nil },
+            set: { if !$0 { confirmingDeleteSnapshot = nil } }
+        )) {
+            Button(String(localized: "取消"), role: .cancel) { confirmingDeleteSnapshot = nil }
+            Button(String(localized: "删除"), role: .destructive) {
+                if let name = confirmingDeleteSnapshot { deleteSnapshotAndReport(name) }
+                confirmingDeleteSnapshot = nil
+            }
+        } message: {
+            Text(String(localized: "删除后无法再回滚到该快照，确定删除？"))
         }
         .onAppear { loadPassword(); reloadSnapshots() }
         .disabled(busy)
@@ -173,7 +199,7 @@ struct BackupView: View {
 
     @ViewBuilder
     private var remoteSection: some View {
-        Section(String(localized: "云端备份")) {
+        Section {
             ForEach(remoteFiles, id: \.name) { file in
                 Button {
                     confirmingRestore = file
@@ -186,7 +212,18 @@ struct BackupView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                    Button(role: .destructive) {
+                        confirmingDeleteBackup = file
+                    } label: {
+                        Label(String(localized: "删除"), systemImage: "trash")
+                    }
+                }
             }
+        } header: {
+            Text(String(localized: "云端备份"))
+        } footer: {
+            Text(String(localized: "点按恢复；向左滑动可删除备份。"))
         }
     }
 
@@ -199,11 +236,18 @@ struct BackupView: View {
                 } label: {
                     Label(name, systemImage: "clock.arrow.circlepath")
                 }
+                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                    Button(role: .destructive) {
+                        confirmingDeleteSnapshot = name
+                    } label: {
+                        Label(String(localized: "删除"), systemImage: "trash")
+                    }
+                }
             }
         } header: {
             Text(String(localized: "恢复前本地快照"))
         } footer: {
-            Text(String(localized: "每次恢复前会自动保存一份当前书架。若恢复后笔记异常，可点上方快照回滚。"))
+            Text(String(localized: "每次恢复前会自动保存一份当前书架。若恢复后笔记异常，可点快照回滚；向左滑动可删除快照。"))
         }
     }
 
@@ -319,6 +363,35 @@ struct BackupView: View {
     /// 重新读取本地快照列表。
     private func reloadSnapshots() {
         localSnapshots = BackupService.localSnapshots(root: library.storageRoot)
+    }
+
+    /// 删除一个云端备份。
+    private func deleteBackupAndReport(_ file: WebDAVClient.RemoteFile) {
+        savePassword()
+        guard let client = try? makeClient() else {
+            message = String(localized: "请填写有效的 https 服务器地址")
+            return
+        }
+        busy = true
+        busyText = String(localized: "正在删除备份…")
+        Task {
+            defer { busy = false }
+            do {
+                try await BackupService.deleteRemoteBackup(file: file, client: client)
+                let fresh = try await BackupService.remoteBackups(client: client)
+                await MainActor.run { self.remoteFiles = fresh }
+                self.message = String(localized: "已删除云端备份")
+            } catch {
+                self.message = error.localizedDescription
+            }
+        }
+    }
+
+    /// 删除一个本地快照。
+    private func deleteSnapshotAndReport(_ name: String) {
+        BackupService.deleteSnapshot(name: name, root: library.storageRoot)
+        reloadSnapshots()
+        message = String(localized: "已删除本地快照")
     }
 
     /// 回滚到某个恢复前快照。
