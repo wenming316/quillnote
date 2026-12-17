@@ -17,6 +17,10 @@ struct LassoOverlay: View {
     @State private var isDrawingLasso = false
     @State private var gestureBase: PKDrawing?
     @State private var startLocation: CGPoint = .zero
+    // 双指捏合缩放：scale 是相对手势起点的累积值，需固定基准 drawing 与中心。
+    @State private var magnifyBase: PKDrawing?
+    @State private var magnifyCenter: CGPoint = .zero
+    @State private var isMagnifying = false
 
     private var selectedBounds: CGRect? {
         LassoService.bounds(bridge.liveDrawing, indices: selection)
@@ -31,6 +35,8 @@ struct LassoOverlay: View {
                     .gesture(
                         DragGesture(minimumDistance: 4)
                             .onChanged { value in
+                                // 双指捏合缩放时不画套索，避免与 MagnificationGesture 冲突。
+                                guard !self.isMagnifying else { return }
                                 if self.isDrawingLasso {
                                     self.lassoPoints.append(value.location)
                                 } else {
@@ -39,6 +45,7 @@ struct LassoOverlay: View {
                                 }
                             }
                             .onEnded { value in
+                                if self.isMagnifying { return }
                                 self.isDrawingLasso = false
                                 let pts = self.lassoPoints.isEmpty ? [value.location] : self.lassoPoints
                                 self.lassoPoints = []
@@ -73,12 +80,19 @@ struct LassoOverlay: View {
                         .gesture(
                             DragGesture()
                                 .onChanged { value in
+                                    guard !self.isMagnifying else { return }
                                     self.handleMoveChanged(value, in: box)
                                 }
                                 .onEnded { _ in self.endGesture() }
                         )
+                        // 双指捏合缩放（套索选中后直接两指放大/缩小）。
+                        .simultaneousGesture(
+                            MagnificationGesture()
+                                .onChanged { value in self.handleMagnify(value, in: box) }
+                                .onEnded { _ in self.endMagnify() }
+                        )
 
-                    // 右下角缩放手柄。
+                    // 右下角缩放手柄（单指备用）。
                     Image(systemName: "arrowtriangle.down.right.fill")
                         .font(.system(size: 18))
                         .foregroundStyle(Color.accentColor)
@@ -131,7 +145,31 @@ struct LassoOverlay: View {
                                                                               around: center)))
     }
 
+    /// 双指捏合缩放：value 为相对手势起点的累积倍率，始终基于固定基线换算，避免越缩越偏。
+    private func handleMagnify(_ value: CGFloat, in box: CGRect) {
+        isMagnifying = true
+        if magnifyBase == nil {
+            magnifyBase = bridge.liveDrawing
+            magnifyCenter = CGPoint(x: box.midX, y: box.midY)
+            bridge.beginGesture()
+        }
+        guard let base = magnifyBase else { return }
+        let factor = max(0.2, min(6.0, value))
+        bridge.preview(LassoService.transform(
+            base, indices: selection,
+            by: LassoService.scaleTransform(factor: factor, around: magnifyCenter)
+        ))
+    }
+
+    private func endMagnify() {
+        if magnifyBase != nil { bridge.endGesture() }
+        magnifyBase = nil
+        isMagnifying = false
+    }
+
     private func endGesture() {
+        // 捏合缩放由 endMagnify 独立收尾，避免移动手势 onEnded 提前结束历史记录。
+        guard !isMagnifying else { return }
         if gestureBase != nil {
             bridge.endGesture()
             gestureBase = nil

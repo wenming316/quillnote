@@ -1,5 +1,6 @@
 import SwiftUI
 import PencilKit
+import UIKit
 
 /// PencilKit 画布的 SwiftUI 包装（防丢失版）。
 /// 关键：coordinator 自己持有 save 闭包（创建时快照，稳定），
@@ -15,6 +16,8 @@ struct InkCanvasView: UIViewRepresentable {
     let load: (UUID) -> PKDrawing
     /// 套索模式开启时禁用画布绘制（由上层覆盖套索手势层）。
     var lassoActive: Bool = false
+    /// 双指左右滑动翻页回调：+1 下一页、-1 上一页。单指留给 PencilKit 手写。
+    var onPageSwipe: ((Int) -> Void)? = nil
 
     func makeUIView(context: Context) -> PKCanvasView {
         let canvas = PKCanvasView()
@@ -38,6 +41,14 @@ struct InkCanvasView: UIViewRepresentable {
         // 建立该页撤销基线：加载的笔迹作为起点，不进入撤销栈；历史按 pageID 隔离。
         self.bridge.attach(canvas, pageID: self.pageID, initial: initial)
         canvas.isUserInteractionEnabled = !self.lassoActive
+        // 双指滑动翻页：minimumTouchesRequired=2 让单指完全留给手写。
+        let pan = UIPanGestureRecognizer(target: context.coordinator,
+                                         action: #selector(Coordinator.handleTwoFingerPan(_:)))
+        pan.minimumTouchesRequired = 2
+        pan.maximumTouchesRequired = 2
+        pan.delegate = context.coordinator
+        canvas.addGestureRecognizer(pan)
+        context.coordinator.onPageSwipe = self.onPageSwipe
         return canvas
     }
 
@@ -51,6 +62,7 @@ struct InkCanvasView: UIViewRepresentable {
         if canvas.isUserInteractionEnabled == self.lassoActive {
             canvas.isUserInteractionEnabled = !self.lassoActive
         }
+        context.coordinator.onPageSwipe = self.onPageSwipe
     }
 
     /// 视图销毁（退出编辑器 / 换页）时强制保存最终笔迹 —— 防丢失核心。
@@ -67,11 +79,12 @@ struct InkCanvasView: UIViewRepresentable {
                     save: { drawing, size in self.onSave(drawing, self.pageID, size) })
     }
 
-    final class Coordinator: NSObject, PKCanvasViewDelegate {
+    final class Coordinator: NSObject, PKCanvasViewDelegate, UIGestureRecognizerDelegate {
         let pageID: UUID
         let bridge: CanvasBridge
         let save: (PKDrawing, CGSize) -> Void
         var lastConfig: PenConfig?
+        var onPageSwipe: ((Int) -> Void)?
 
         init(pageID: UUID, bridge: CanvasBridge, save: @escaping (PKDrawing, CGSize) -> Void) {
             self.pageID = pageID
@@ -83,6 +96,20 @@ struct InkCanvasView: UIViewRepresentable {
         func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
             self.save(canvasView.drawing, canvasView.bounds.size)
             self.bridge.recordChange(canvasView.drawing)
+        }
+
+        /// 允许双指翻页手势与 PencilKit 自身手势共存。
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            true
+        }
+
+        /// 双指水平滑动翻页：阈值与方向判定与旧逻辑一致。
+        @objc func handleTwoFingerPan(_ pan: UIPanGestureRecognizer) {
+            guard pan.state == .ended, let view = pan.view else { return }
+            let d = pan.translation(in: view)
+            guard abs(d.x) > 70, abs(d.x) > abs(d.y) * 1.5 else { return }
+            self.onPageSwipe?(d.x < 0 ? 1 : -1)
         }
     }
 }

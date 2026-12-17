@@ -36,11 +36,28 @@ enum LassoService {
     }
 
     /// 对指定索引的笔画施加仿射变换，返回新 drawing（其余笔画保持不变）。
+    ///
+    /// 关键稳定性修复：不直接改 `stroke.transform`。
+    /// 对程序化构造的 stroke（图案/签名由 controlPoints 生成，transform 常为 .identity 且 path 为手工采样），
+    /// 修改 transform 后再渲染/序列化会触发 PencilKit 内部崩溃（表现为点选插入图案即闪退），
+    /// 且缩放常不生效。改为把变换「烘焙」进每个控制点坐标，用变换后的点重建 path，
+    /// 新 stroke 的 transform 固定为 .identity —— 与原笔迹走同一条稳定渲染/序列化路径。
     static func transform(_ drawing: PKDrawing, indices: Set<Int>,
                           by transform: CGAffineTransform) -> PKDrawing {
-        var strokes = drawing.strokes
-        for i in indices where i >= 0 && i < strokes.count {
-            strokes[i].transform = strokes[i].transform.concatenating(transform)
+        let strokes = drawing.strokes.enumerated().map { index, stroke -> PKStroke in
+            guard indices.contains(index) else { return stroke }
+            // 组合：先应用 stroke 自身 transform（点到画布），再应用本次变换。
+            let combined = stroke.transform.concatenating(transform)
+            let bakedPoints: [PKStrokePoint] = stroke.path.map { point in
+                var p = point
+                p.location = point.location.applying(combined)
+                return p
+            }
+            guard !bakedPoints.isEmpty else { return stroke }
+            let bakedPath = PKStrokePath(controlPoints: bakedPoints,
+                                         creationDate: Date())
+            return PKStroke(ink: stroke.ink, path: bakedPath,
+                            transform: .identity, mask: stroke.mask)
         }
         return PKDrawing(strokes: strokes)
     }

@@ -221,7 +221,10 @@ struct EditorView: View {
                     load: { pageID in
                         self.inkStore.load(pageID: pageID)
                     },
-                    lassoActive: self.lassoActive
+                    lassoActive: self.lassoActive,
+                    onPageSwipe: { delta in
+                        self.goPage(self.currentPageIndex + delta)
+                    }
                 )
                 // 换页强制销毁重建，确保加载的是新页笔迹、旧页在 dismantle 时落盘。
                 .id(page.id)
@@ -239,21 +242,6 @@ struct EditorView: View {
                 }
             }
             .clipped()
-            // 左右滑动翻页：仅在水平位移明显大于垂直时触发，避免干扰书写；套索模式下禁用。
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 60)
-                    .onEnded { value in
-                        guard !self.lassoActive else { return }
-                        let dx = value.translation.width
-                        let dy = value.translation.height
-                        guard abs(dx) > 90, abs(dx) > abs(dy) * 1.8 else { return }
-                        if dx < 0 {
-                            self.goPage(self.currentPageIndex + 1)
-                        } else {
-                            self.goPage(self.currentPageIndex - 1)
-                        }
-                    }
-            )
 
             Divider()
             InkToolbar(
