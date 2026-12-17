@@ -8,9 +8,15 @@ struct EditorView: View {
     let notebookID: UUID
     @EnvironmentObject var library: LibraryStore
 
-    /// 可导入的文档类型：PDF / 纯文本 / Word（docx/doc）。
-    static let documentTypes: [UTType] = ([.pdf, .plainText] +
-        ["docx", "doc"].compactMap { UTType(filenameExtension: $0) })
+    /// 文件选择器放行所有普通文件（public.item），再在回调里按扩展名自行过滤。
+    /// 不依赖 UTType(filenameExtension:) 动态声明——这类类型在部分 iOS 16.6 环境未注册，
+    /// 会导致文档在选择器里灰显、点击无反应。
+    static let documentTypes: [UTType] = [.item]
+
+    /// 支持的文档扩展名（自行过滤）。
+    static let supportedDocumentExts: [String] = ["pdf", "docx", "doc", "txt"]
+    /// 支持的图片扩展名（从「文件」插入图片时的兜底路径）。
+    static let supportedImageExts: [String] = ["jpg", "jpeg", "png", "heic", "gif", "tiff", "bmp"]
 
     @State private var currentPageIndex: Int = 0
     @State private var config = PenConfig()
@@ -50,15 +56,18 @@ struct EditorView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .navigationBarTrailing) {
-                Button { self.showDocumentImporter = true } label: {
-                    Image(systemName: "doc.badge.plus")
+                // 统一「添加」入口：展开后是有中文文字的菜单，避免图标拥挤/认不出。
+                Menu {
+                    Button { self.showDocumentImporter = true } label: {
+                        Label(String(localized: "导入文档"), systemImage: "doc.badge.plus")
+                    }
+                    Button { self.showImageImporter = true } label: {
+                        Label(String(localized: "插入图片"), systemImage: "photo")
+                    }
+                } label: {
+                    Image(systemName: "plus.circle.fill")
                 }
-                .accessibilityLabel(String(localized: "导入文档"))
-
-                Button { self.showImageImporter = true } label: {
-                    Image(systemName: "photo.badge.plus")
-                }
-                .accessibilityLabel(String(localized: "插入图片"))
+                .accessibilityLabel(String(localized: "添加"))
 
                 Button { self.showTemplatePicker = true } label: {
                     Image(systemName: "grid")
@@ -89,7 +98,19 @@ struct EditorView: View {
         ) { result in
             switch result {
             case .success(let urls):
-                if let url = urls.first { self.insertDocument(url: url) }
+                guard let url = urls.first else { return }
+                let ext = url.pathExtension.lowercased()
+                if Self.supportedDocumentExts.contains(ext) {
+                    self.insertDocument(url: url)
+                } else if Self.supportedImageExts.contains(ext) {
+                    // 从「文件」选了图片，也当作图片页插入（相册入口之外的兜底路径）。
+                    self.insertImageFile(url: url)
+                } else {
+                    self.importMessage = String(
+                        format: String(localized: "暂不支持格式 %@"),
+                        ext.isEmpty ? "—" : ext
+                    )
+                }
             case .failure:
                 self.importMessage = String(localized: "导入失败")
             }
@@ -236,6 +257,23 @@ struct EditorView: View {
             self.importMessage = err.errorDescription ?? String(localized: "导入失败")
         } catch {
             self.importMessage = String(localized: "导入失败")
+        }
+    }
+
+    /// 从「文件」选择的图片 URL 插入图片页（相册入口之外的兜底路径）。
+    private func insertImageFile(url: URL) {
+        guard var nb = self.notebook else { return }
+        do {
+            let page = try self.documentStore.importImage(url: url)
+            let insertAt = self.currentPageIndex + 1
+            nb.pages.insert(page, at: insertAt)
+            self.library.update(nb)
+            self.currentPageIndex = insertAt
+            self.importMessage = String(localized: "已插入图片")
+        } catch let err as LocalizedError {
+            self.importMessage = err.errorDescription ?? String(localized: "插入失败")
+        } catch {
+            self.importMessage = String(localized: "插入失败")
         }
     }
 

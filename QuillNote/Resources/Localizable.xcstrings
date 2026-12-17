@@ -408,6 +408,17 @@
         }
       }
     },
+    "添加": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加"
+          }
+        }
+      }
+    },
     "清空本页": {
       "comment": "",
       "localizations": {

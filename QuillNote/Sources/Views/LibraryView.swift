@@ -52,6 +52,14 @@ struct LibraryView: View {
                 switch result {
                 case .success(let urls):
                     guard let url = urls.first else { return }
+                    let ext = url.pathExtension.lowercased()
+                    guard EditorView.supportedDocumentExts.contains(ext) else {
+                        importMessage = String(
+                            format: String(localized: "暂不支持格式 %@"),
+                            ext.isEmpty ? "—" : ext
+                        )
+                        return
+                    }
                     do {
                         let note = try library.createNotebook(fromDocument: url)
                         path.append(note.id)
