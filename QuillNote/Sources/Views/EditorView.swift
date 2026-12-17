@@ -1,17 +1,11 @@
 import SwiftUI
 import PencilKit
 import PhotosUI
-import UniformTypeIdentifiers
 
 /// 笔记本编辑器：纸型背景 + PencilKit 画布 + 手写工具栏，支持多页与自动保存。
 struct EditorView: View {
     let notebookID: UUID
     @EnvironmentObject var library: LibraryStore
-
-    /// 文件选择器放行所有普通文件（public.item），再在回调里按扩展名自行过滤。
-    /// 不依赖 UTType(filenameExtension:) 动态声明——这类类型在部分 iOS 16.6 环境未注册，
-    /// 会导致文档在选择器里灰显、点击无反应。
-    static let documentTypes: [UTType] = [.item]
 
     /// 支持的文档扩展名（自行过滤）。
     static let supportedDocumentExts: [String] = ["pdf", "docx", "doc", "txt"]
@@ -25,6 +19,7 @@ struct EditorView: View {
     @State private var showDocumentImporter = false
     @State private var showImageImporter = false
     @State private var photoItem: PhotosPickerItem?
+    @State private var editingImage: UIImage?
     @State private var importMessage: String?
     @StateObject private var bridge = CanvasBridge()
 
@@ -91,29 +86,12 @@ struct EditorView: View {
                 }
             }
         }
-        .fileImporter(
-            isPresented: self.$showDocumentImporter,
-            allowedContentTypes: Self.documentTypes,
-            allowsMultipleSelection: false
-        ) { result in
-            switch result {
-            case .success(let urls):
-                guard let url = urls.first else { return }
-                let ext = url.pathExtension.lowercased()
-                if Self.supportedDocumentExts.contains(ext) {
-                    self.insertDocument(url: url)
-                } else if Self.supportedImageExts.contains(ext) {
-                    // 从「文件」选了图片，也当作图片页插入（相册入口之外的兜底路径）。
-                    self.insertImageFile(url: url)
-                } else {
-                    self.importMessage = String(
-                        format: String(localized: "暂不支持格式 %@"),
-                        ext.isEmpty ? "—" : ext
-                    )
-                }
-            case .failure:
-                self.importMessage = String(localized: "导入失败")
-            }
+        // 原生文档选择器：选出后系统已复制到沙盒临时目录，可直接读取。
+        .sheet(isPresented: self.$showDocumentImporter) {
+            DocumentPickerView(
+                onPick: { url in self.handlePickedDocument(url: url) },
+                onCancel: {}
+            )
         }
         .photosPicker(
             isPresented: self.$showImageImporter,
@@ -123,10 +101,29 @@ struct EditorView: View {
         .onChange(of: self.photoItem) { newItem in
             guard let newItem else { return }
             Task {
-                if let data = try? await newItem.loadTransferable(type: Data.self) {
-                    await MainActor.run { self.insertImage(data: data) }
+                if let data = try? await newItem.loadTransferable(type: Data.self),
+                   let image = UIImage(data: data) {
+                    await MainActor.run { self.editingImage = image }
                 }
                 await MainActor.run { self.photoItem = nil }
+            }
+        }
+        // 图片编辑（缩放 / 拖动 / 裁剪）完成后再插入。
+        .sheet(isPresented: .init(
+            get: { self.editingImage != nil },
+            set: { if !$0 { self.editingImage = nil } }
+        )) {
+            if let image = self.editingImage {
+                ImageCropView(
+                    image: image,
+                    onConfirm: { cropped in
+                        self.editingImage = nil
+                        if let data = cropped.jpegData(compressionQuality: 0.92) {
+                            self.insertImage(data: data)
+                        }
+                    },
+                    onCancel: { self.editingImage = nil }
+                )
             }
         }
         .alert(String(localized: "导入"), isPresented: .init(
@@ -260,20 +257,23 @@ struct EditorView: View {
         }
     }
 
-    /// 从「文件」选择的图片 URL 插入图片页（相册入口之外的兜底路径）。
-    private func insertImageFile(url: URL) {
-        guard var nb = self.notebook else { return }
-        do {
-            let page = try self.documentStore.importImage(url: url)
-            let insertAt = self.currentPageIndex + 1
-            nb.pages.insert(page, at: insertAt)
-            self.library.update(nb)
-            self.currentPageIndex = insertAt
-            self.importMessage = String(localized: "已插入图片")
-        } catch let err as LocalizedError {
-            self.importMessage = err.errorDescription ?? String(localized: "插入失败")
-        } catch {
-            self.importMessage = String(localized: "插入失败")
+    /// 处理原生文档选择器选中的文件：文档直接导入，图片进入裁剪编辑。
+    private func handlePickedDocument(url: URL) {
+        let ext = url.pathExtension.lowercased()
+        if Self.supportedDocumentExts.contains(ext) {
+            self.insertDocument(url: url)
+        } else if Self.supportedImageExts.contains(ext) {
+            // 从「文件」选了图片：读取后进入统一的裁剪编辑流程。
+            if let data = try? Data(contentsOf: url), let image = UIImage(data: data) {
+                self.editingImage = image
+            } else {
+                self.importMessage = String(localized: "图片无法读取")
+            }
+        } else {
+            self.importMessage = String(
+                format: String(localized: "暂不支持格式 %@"),
+                ext.isEmpty ? "—" : ext
+            )
         }
     }
 

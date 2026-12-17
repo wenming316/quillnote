@@ -408,6 +408,17 @@
         }
       }
     },
+    "正方形": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正方形"
+          }
+        }
+      }
+    },
     "添加": {
       "comment": "",
       "localizations": {
@@ -536,6 +547,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "经典"
+          }
+        }
+      }
+    },
+    "自由": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自由"
+          }
+        }
+      }
+    },
+    "调整并裁剪": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "调整并裁剪"
           }
         }
       }

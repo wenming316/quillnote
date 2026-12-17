@@ -44,33 +44,28 @@ struct LibraryView: View {
             .sheet(isPresented: $showingNewSheet) {
                 NewNotebookSheet()
             }
-            .fileImporter(
-                isPresented: $showingDocumentImporter,
-                allowedContentTypes: EditorView.documentTypes,
-                allowsMultipleSelection: false
-            ) { result in
-                switch result {
-                case .success(let urls):
-                    guard let url = urls.first else { return }
-                    let ext = url.pathExtension.lowercased()
-                    guard EditorView.supportedDocumentExts.contains(ext) else {
-                        importMessage = String(
-                            format: String(localized: "暂不支持格式 %@"),
-                            ext.isEmpty ? "—" : ext
-                        )
-                        return
-                    }
-                    do {
-                        let note = try library.createNotebook(fromDocument: url)
-                        path.append(note.id)
-                    } catch let err as LocalizedError {
-                        importMessage = err.errorDescription ?? String(localized: "导入失败")
-                    } catch {
-                        importMessage = String(localized: "导入失败")
-                    }
-                case .failure:
-                    importMessage = String(localized: "导入失败")
-                }
+            .sheet(isPresented: $showingDocumentImporter) {
+                DocumentPickerView(
+                    onPick: { url in
+                        let ext = url.pathExtension.lowercased()
+                        guard EditorView.supportedDocumentExts.contains(ext) else {
+                            importMessage = String(
+                                format: String(localized: "暂不支持格式 %@"),
+                                ext.isEmpty ? "—" : ext
+                            )
+                            return
+                        }
+                        do {
+                            let note = try library.createNotebook(fromDocument: url)
+                            path.append(note.id)
+                        } catch let err as LocalizedError {
+                            importMessage = err.errorDescription ?? String(localized: "导入失败")
+                        } catch {
+                            importMessage = String(localized: "导入失败")
+                        }
+                    },
+                    onCancel: {}
+                )
             }
             .alert(String(localized: "导入"), isPresented: .init(
                 get: { importMessage != nil },
