@@ -323,21 +323,33 @@ struct EditorView: View {
         if !self.lassoActive { self.lassoSelection = [] }
     }
 
-    /// 插入图案 / 签名：把源笔迹等比缩放到画布中心偏上，合并进当前页笔迹。
+    /// 插入图案 / 签名：按笔迹真实包围盒等比缩放并居中，合并进当前页笔迹。
+    /// sourceSize 保留以兼容调用方，但不再作为缩放基准——签名笔迹坐标原点未必在 (0,0)，
+    /// 用名义尺寸会导致过大且偏位。
     private func insertSticker(_ source: PKDrawing, sourceSize: CGFloat) {
-        guard sourceSize > 0, !source.strokes.isEmpty else { return }
+        guard !source.strokes.isEmpty else { return }
         let base = self.bridge.liveDrawing
-        // 以当前画布逻辑尺寸为基准，缩放到约 40% 宽。
         let canvasSize = self.inkStore.canvasSize(for: self.currentPage?.id ?? UUID()) ?? CGSize(width: 800, height: 1100)
-        let targetWidth = canvasSize.width * 0.40
-        let factor = targetWidth / sourceSize
-        let dest = CGPoint(x: canvasSize.width / 2, y: canvasSize.height * 0.42)
-        let placed = LassoService.transform(
-            source,
-            indices: Set(0..<source.strokes.count),
-            by: LassoService.scaleTransform(factor: factor, around: .zero)
-                .concatenating(CGAffineTransform(translationX: dest.x, y: dest.y))
-        )
+
+        // 用真实渲染包围盒定尺寸与中心（旧逻辑按 sourceSize=220 + 固定平移，签名会偏左且过大）。
+        let box = source.bounds
+        guard box.width > 1, box.height > 1 else { return }
+
+        // 缩放到画布的 28%（此前 40% 偏大、易超出右边缘），宽高取较小倍率避免溢出。
+        let maxW = canvasSize.width * 0.28
+        let maxH = canvasSize.height * 0.28
+        let factor = min(maxW / box.width, maxH / box.height)
+        guard factor > 0 else { return }
+
+        // 以笔迹中心缩放后整体平移到画布正中心。
+        let srcCenter = CGPoint(x: box.midX, y: box.midY)
+        let canvasCenter = CGPoint(x: canvasSize.width / 2, y: canvasSize.height / 2)
+        let t = LassoService.scaleTransform(factor: factor, around: srcCenter)
+            .concatenating(CGAffineTransform(
+                translationX: canvasCenter.x - srcCenter.x,
+                y: canvasCenter.y - srcCenter.y
+            ))
+        let placed = LassoService.transform(source, indices: Set(0..<source.strokes.count), by: t)
         self.bridge.commitExternal(LassoService.append(base, placed))
         self.notice = String(localized: "已插入图案或签名，可用套索调整位置")
     }
