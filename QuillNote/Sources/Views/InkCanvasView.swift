@@ -16,7 +16,8 @@ struct InkCanvasView: UIViewRepresentable {
     func makeUIView(context: Context) -> PKCanvasView {
         let canvas = PKCanvasView()
         // 从磁盘加载本页笔迹——以 pageID 为准，不依赖外部 @State。
-        canvas.drawing = self.load(self.pageID)
+        let initial = self.load(self.pageID)
+        canvas.drawing = initial
         canvas.drawingPolicy = .anyInput
         canvas.backgroundColor = .clear
         canvas.isOpaque = false
@@ -25,7 +26,8 @@ struct InkCanvasView: UIViewRepresentable {
         canvas.alwaysBounceVertical = false
         canvas.bouncesZoom = false
         context.coordinator.lastConfig = self.config
-        self.bridge.attach(canvas)
+        // 建立撤销基线：加载的笔迹作为起点，不进入撤销栈。
+        self.bridge.attach(canvas, initial: initial)
         return canvas
     }
 
@@ -38,9 +40,11 @@ struct InkCanvasView: UIViewRepresentable {
     }
 
     /// 视图销毁（退出编辑器 / 换页）时强制保存最终笔迹 —— 防丢失核心。
+    /// 注意：此处只做纯文件保存 + 断开弱引用，绝不修改任何 @Published 状态，
+    /// 否则会在 SwiftUI 销毁视图的过程中触发 AttributeGraph 更新而闪退。
     static func dismantleUIView(_ canvas: PKCanvasView, coordinator: Coordinator) {
         coordinator.save(canvas.drawing)
-        coordinator.bridge.detach()
+        coordinator.bridge.detachQuietly()
     }
 
     func makeCoordinator() -> Coordinator {
@@ -60,10 +64,10 @@ struct InkCanvasView: UIViewRepresentable {
             self.save = save
         }
 
-        /// 每次笔画变化立即保存（双重保险，配合 dismantleUIView）。
+        /// 每次笔画变化：立即保存（防丢失）+ 记入撤销栈。
         func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
             self.save(canvasView.drawing)
-            self.bridge.refresh()
+            self.bridge.recordChange(canvasView.drawing)
         }
     }
 }

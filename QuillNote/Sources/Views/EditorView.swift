@@ -168,23 +168,32 @@ private struct PageListView: View {
         NavigationStack {
             List {
                 if let nb = self.notebook {
-                    ForEach(Array(nb.pages.enumerated()), id: \.element.id) { i, _ in
-                        Button {
-                            self.currentIndex = i
-                            self.dismiss()
-                        } label: {
-                            HStack {
-                                Image(systemName: "doc.text")
-                                Text(String(localized: "第 \(i + 1) 页"))
-                                if i == self.currentIndex {
-                                    Spacer()
-                                    Image(systemName: "checkmark").foregroundStyle(.tint)
+                    ForEach(Array(nb.pages.enumerated()), id: \.element.id) { i, page in
+                        HStack(spacing: 8) {
+                            Button {
+                                self.currentIndex = i
+                                self.dismiss()
+                            } label: {
+                                HStack {
+                                    Image(systemName: "doc.text")
+                                    Text(String(localized: "第 \(i + 1) 页"))
+                                    if i == self.currentIndex {
+                                        Image(systemName: "checkmark").foregroundStyle(.tint)
+                                    }
                                 }
                             }
+                            .buttonStyle(.plain)
+
+                            Spacer()
+
+                            // 明确的删除按钮：按稳定 page.id 删除，不依赖 List 的索引集合。
+                            Button(role: .destructive) {
+                                self.deletePage(id: page.id, in: nb)
+                            } label: {
+                                Image(systemName: "trash")
+                            }
+                            .buttonStyle(.plain)
                         }
-                    }
-                    .onDelete { indexSet in
-                        self.deletePages(at: indexSet, in: nb)
                     }
                 }
             }
@@ -199,14 +208,21 @@ private struct PageListView: View {
         .presentationDetents([.medium])
     }
 
-    private func deletePages(at indexSet: IndexSet, in nb: Notebook) {
+    /// 按稳定 id 删除单页，避免依赖 List 索引集合。
+    private func deletePage(id: UUID, in nb: Notebook) {
+        guard let removeIndex = nb.pages.firstIndex(where: { $0.id == id }) else { return }
         var changed = nb
         let store = InkStore(directory: self.library.directory(for: self.notebookID))
-        let ids = indexSet.compactMap { nb.pages.indices.contains($0) ? nb.pages[$0].id : nil }
-        for id in ids { store.remove(pageID: id) }
-        changed.pages.remove(atOffsets: indexSet)
+        store.remove(pageID: id)                       // 删除该页笔迹文件
+        changed.pages.remove(at: removeIndex)
         if changed.pages.isEmpty { changed.pages = [Page(kind: .blank)] }
-        self.currentIndex = min(self.currentIndex, changed.pages.count - 1)
+
+        // 调整当前页索引：删的是当前页或之前的页时，指向合理的一页。
+        if self.currentIndex > removeIndex {
+            self.currentIndex -= 1
+        }
+        self.currentIndex = min(max(self.currentIndex, 0), changed.pages.count - 1)
+
         self.library.update(changed)
     }
 }

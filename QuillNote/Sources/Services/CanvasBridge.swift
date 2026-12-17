@@ -3,49 +3,76 @@ import SwiftUI
 import PencilKit
 
 /// 连接 SwiftUI 工具栏与 PencilKit 画布的桥。
-/// 撤销/重做直接用 PencilKit 原生 undoManager，比自维护快照栈可靠。
+/// 撤销/重做用自维护的 PKDrawing 快照栈 —— 自定义工具栏下 PencilKit 不会把笔画
+/// 注册进 undoManager，所以不能依赖原生 undoManager（那会导致撤销永远无效）。
 final class CanvasBridge: ObservableObject {
     @Published private(set) var canUndo = false
     @Published private(set) var canRedo = false
+
     weak var canvas: PKCanvasView?
 
-    func attach(_ canvas: PKCanvasView) {
-        // PKCanvasView 的 undoManager 是只读的，由 PencilKit 内部提供；
-        // 用户笔画会自动注册进去（与系统工具面板撤销按钮同源），无需也不能手动创建。
+    private var undoStack: [PKDrawing] = []
+    private var redoStack: [PKDrawing] = []
+    private var lastDrawing = PKDrawing()
+    /// 程序化设置 drawing（undo/redo/clear）时抑制再次记入历史。
+    private var suppressHistory = false
+
+    /// 画布创建后建立基线，清空历史。
+    func attach(_ canvas: PKCanvasView, initial drawing: PKDrawing) {
         self.canvas = canvas
-        self.refresh()
+        self.undoStack.removeAll()
+        self.redoStack.removeAll()
+        self.lastDrawing = drawing
+        self.suppressHistory = false
+        self.publishState()
     }
 
-    func detach() {
-        self.canvas = nil
-        self.canUndo = false
-        self.canRedo = false
+    /// 每次用户笔画变化后调用：把变化前的 drawing 压入撤销栈。
+    func recordChange(_ current: PKDrawing) {
+        guard !self.suppressHistory else { return }
+        self.undoStack.append(self.lastDrawing)
+        if self.undoStack.count > 50 { self.undoStack.removeFirst() }
+        self.redoStack.removeAll()
+        self.lastDrawing = current
+        self.publishState()
     }
 
     func undo() {
-        self.canvas?.undoManager?.undo()
-        self.refresh()
+        guard let canvas = self.canvas, let prev = self.undoStack.popLast() else { return }
+        self.redoStack.append(canvas.drawing)
+        self.apply(prev, to: canvas)
     }
 
     func redo() {
-        self.canvas?.undoManager?.redo()
-        self.refresh()
+        guard let canvas = self.canvas, let next = self.redoStack.popLast() else { return }
+        self.undoStack.append(canvas.drawing)
+        self.apply(next, to: canvas)
     }
 
-    /// 清屏：把清空前的笔迹注册为一步 undo，用户可撤销清屏。
+    /// 清屏：清空前的笔迹可撤销。
     func clear() {
         guard let canvas = self.canvas else { return }
-        let before = canvas.drawing
-        canvas.undoManager?.registerUndo(withTarget: canvas) { target in
-            target.drawing = before
-        }
-        canvas.drawing = PKDrawing()
-        canvas.undoManager?.setActionName(String(localized: "清空本页"))
-        self.refresh()
+        self.undoStack.append(canvas.drawing)
+        self.redoStack.removeAll()
+        self.apply(PKDrawing(), to: canvas)
     }
 
-    func refresh() {
-        self.canUndo = self.canvas?.undoManager?.canUndo ?? false
-        self.canRedo = self.canvas?.undoManager?.canRedo ?? false
+    private func apply(_ drawing: PKDrawing, to canvas: PKCanvasView) {
+        self.suppressHistory = true
+        canvas.drawing = drawing
+        self.lastDrawing = drawing
+        self.suppressHistory = false
+        self.publishState()
+    }
+
+    /// 视图销毁时调用：只断引用，绝不修改 @Published。
+    /// 在 dismantleUIView（销毁过程中）发布状态变化会触发 SwiftUI AttributeGraph 崩溃。
+    func detachQuietly() {
+        self.canvas = nil
+    }
+
+    private func publishState() {
+        self.canUndo = !self.undoStack.isEmpty
+        self.canRedo = !self.redoStack.isEmpty
     }
 }
