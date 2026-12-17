@@ -61,8 +61,8 @@ struct LibraryView: View {
             .padding()
         }
         .navigationDestination(for: UUID.self) { id in
-            if let note = library.notebook(with: id) {
-                EditorPlaceholder(notebook: note)
+            if library.notebook(with: id) != nil {
+                EditorView(notebookID: id)
             }
         }
     }
@@ -129,24 +129,5 @@ private struct NewNotebookSheet: View {
             }
         }
         .presentationDetents([.medium])
-    }
-}
-
-/// 编辑器占位（下一阶段替换为 PencilKit 画布）。
-struct EditorPlaceholder: View {
-    let notebook: Notebook
-    var body: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "pencil.and.outline")
-                .font(.system(size: 50))
-                .foregroundStyle(.secondary)
-            Text(notebook.title)
-                .font(.title2.weight(.semibold))
-            Text(String(localized: "手写编辑区将在下一步接入"))
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-        }
-        .navigationTitle(notebook.title)
-        .navigationBarTitleDisplayMode(.inline)
     }
 }

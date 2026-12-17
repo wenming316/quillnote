@@ -12,6 +12,12 @@
 		A1000003000000000000003 /* LibraryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000003000000000000003 /* LibraryStore.swift */; };
 		A1000004000000000000004 /* LibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000004000000000000004 /* LibraryView.swift */; };
 		A1000005000000000000005 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = A2000005000000000000005 /* Localizable.xcstrings */; };
+		A1000006000000000000006 /* PenConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000006000000000000006 /* PenConfig.swift */; };
+		A1000007000000000000007 /* InkStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000007000000000000007 /* InkStore.swift */; };
+		A1000008000000000000008 /* InkCanvasView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000008000000000000008 /* InkCanvasView.swift */; };
+		A1000009000000000000009 /* PaperBackground.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000009000000000000009 /* PaperBackground.swift */; };
+		A100000A000000000000000A /* InkToolbar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000A000000000000000A /* InkToolbar.swift */; };
+		A100000B000000000000000B /* EditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000B000000000000000B /* EditorView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -21,6 +27,12 @@
 		A2000004000000000000004 /* LibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryView.swift; sourceTree = "<group>"; };
 		A2000010000000000000010 /* QuillNote.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = QuillNote.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A2000005000000000000005 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		A2000006000000000000006 /* PenConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PenConfig.swift; sourceTree = "<group>"; };
+		A2000007000000000000007 /* InkStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InkStore.swift; sourceTree = "<group>"; };
+		A2000008000000000000008 /* InkCanvasView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InkCanvasView.swift; sourceTree = "<group>"; };
+		A2000009000000000000009 /* PaperBackground.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaperBackground.swift; sourceTree = "<group>"; };
+		A200000A000000000000000A /* InkToolbar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InkToolbar.swift; sourceTree = "<group>"; };
+		A200000B000000000000000B /* EditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -66,6 +78,7 @@
 				A4000006000000000000006 /* App */,
 				A4000007000000000000007 /* Models */,
 				A4000008000000000000008 /* Views */,
+				A400000A000000000000000A /* Services */,
 			);
 			path = Sources;
 			sourceTree = "<group>";
@@ -83,6 +96,7 @@
 			children = (
 				A2000002000000000000002 /* NoteModels.swift */,
 				A2000003000000000000003 /* LibraryStore.swift */,
+				A2000006000000000000006 /* PenConfig.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -91,8 +105,20 @@
 			isa = PBXGroup;
 			children = (
 				A2000004000000000000004 /* LibraryView.swift */,
+				A2000008000000000000008 /* InkCanvasView.swift */,
+				A2000009000000000000009 /* PaperBackground.swift */,
+				A200000A000000000000000A /* InkToolbar.swift */,
+				A200000B000000000000000B /* EditorView.swift */,
 			);
 			path = Views;
+			sourceTree = "<group>";
+		};
+		A400000A000000000000000A /* Services */ = {
+			isa = PBXGroup;
+			children = (
+				A2000007000000000000007 /* InkStore.swift */,
+			);
+			path = Services;
 			sourceTree = "<group>";
 		};
 		A4000003000000000000003 /* Products */ = {
@@ -188,6 +214,12 @@
 				A1000002000000000000002 /* NoteModels.swift in Sources */,
 				A1000003000000000000003 /* LibraryStore.swift in Sources */,
 				A1000004000000000000004 /* LibraryView.swift in Sources */,
+				A1000006000000000000006 /* PenConfig.swift in Sources */,
+				A1000007000000000000007 /* InkStore.swift in Sources */,
+				A1000008000000000000008 /* InkCanvasView.swift in Sources */,
+				A1000009000000000000009 /* PaperBackground.swift in Sources */,
+				A100000A000000000000000A /* InkToolbar.swift in Sources */,
+				A100000B000000000000000B /* EditorView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
