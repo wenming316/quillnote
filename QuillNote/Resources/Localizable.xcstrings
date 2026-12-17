@@ -2781,6 +2781,16 @@
         }
       }
     },
+    "输入新的笔记本名称。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入新的笔记本名称。"
+          }
+        }
+      }
+    },
     "还没有笔记": {
       "comment": "",
       "localizations": {
@@ -2875,6 +2885,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "重命名文件夹"
+          }
+        }
+      }
+    },
+    "重命名笔记本": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重命名笔记本"
           }
         }
       }

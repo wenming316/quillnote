@@ -35,6 +35,8 @@ struct LibraryView: View {
     @State private var newFolderName = ""
     @State private var renamingFolder: String?
     @State private var renameText = ""
+    @State private var renamingNote: UUID?
+    @State private var noteRenameText = ""
 
     /// 根目录只显示未归档的笔记，已归档笔记进入对应文件夹查看。
     private var rootNotes: [Notebook] {
@@ -53,6 +55,7 @@ struct LibraryView: View {
                 onOpenFolder: { name in path.append(FolderRoute(name: name)) },
                 onRenameFolder: { name in renamingFolder = name; renameText = name },
                 onDeleteFolder: { name in library.deleteFolder(name) },
+                onRenameNotebook: { note in renamingNote = note.id; noteRenameText = note.title },
                 onNewNotebook: { showingNewSheet = true }
             )
             .navigationDestination(for: FolderRoute.self) { route in
@@ -105,6 +108,19 @@ struct LibraryView: View {
                 }
             } message: {
                 Text(String(localized: "修改文件夹名称，其中的笔记本会同步更新。"))
+            }
+            .alert(String(localized: "重命名笔记本"), isPresented: .init(
+                get: { renamingNote != nil },
+                set: { if !$0 { renamingNote = nil } }
+            )) {
+                TextField(String(localized: "笔记本名称"), text: $noteRenameText)
+                Button(String(localized: "取消"), role: .cancel) { renamingNote = nil }
+                Button(String(localized: "保存")) {
+                    if let id = renamingNote { library.renameNotebook(id, to: noteRenameText) }
+                    renamingNote = nil
+                }
+            } message: {
+                Text(String(localized: "输入新的笔记本名称。"))
             }
         }
     }
@@ -211,6 +227,8 @@ private struct FolderNotesView: View {
     let sortMode: Int
     @EnvironmentObject var library: LibraryStore
     @State private var showingNewSheet = false
+    @State private var renamingNote: UUID?
+    @State private var noteRenameText = ""
 
     private var notes: [Notebook] {
         let base = library.activeNotebooks.filter { $0.folder == name }
@@ -224,6 +242,7 @@ private struct FolderNotesView: View {
             viewMode: viewMode,
             sortMode: sortMode,
             showFolders: false,
+            onRenameNotebook: { note in renamingNote = note.id; noteRenameText = note.title },
             onNewNotebook: { showingNewSheet = true }
         )
         .navigationTitle(name)
@@ -239,6 +258,19 @@ private struct FolderNotesView: View {
         .sheet(isPresented: $showingNewSheet) {
             NewNotebookSheet(initialFolder: name)
         }
+        .alert(String(localized: "重命名笔记本"), isPresented: .init(
+            get: { renamingNote != nil },
+            set: { if !$0 { renamingNote = nil } }
+        )) {
+            TextField(String(localized: "笔记本名称"), text: $noteRenameText)
+            Button(String(localized: "取消"), role: .cancel) { renamingNote = nil }
+            Button(String(localized: "保存")) {
+                if let id = renamingNote { library.renameNotebook(id, to: noteRenameText) }
+                renamingNote = nil
+            }
+        } message: {
+            Text(String(localized: "输入新的笔记本名称。"))
+        }
     }
 }
 
@@ -252,6 +284,7 @@ private struct LibraryCollection: View {
     var onOpenFolder: (String) -> Void = { _ in }
     var onRenameFolder: ((String) -> Void)? = nil
     var onDeleteFolder: ((String) -> Void)? = nil
+    var onRenameNotebook: ((Notebook) -> Void)? = nil
     var onNewNotebook: (() -> Void)? = nil
 
     @EnvironmentObject var library: LibraryStore
@@ -290,7 +323,8 @@ private struct LibraryCollection: View {
                 }
                 ForEach(notes) { note in
                     NavigationLink(value: note.id) {
-                        NotebookCard(note: note, mode: viewMode)
+                        NotebookCard(note: note, mode: viewMode,
+                                     onRename: onRenameNotebook.map { cb in { cb(note) } })
                     }
                 }
             }
@@ -312,7 +346,7 @@ private struct LibraryCollection: View {
             Section {
                 ForEach(notes) { note in
                     NavigationLink(value: note.id) {
-                        NotebookRow(note: note)
+                        NotebookRow(note: note, onRename: onRenameNotebook.map { cb in { cb(note) } })
                     }
                 }
             } header: {
@@ -430,6 +464,7 @@ private struct FolderRow: View {
 private struct NotebookCard: View {
     let note: Notebook
     let mode: Int
+    var onRename: (() -> Void)? = nil
     @EnvironmentObject var library: LibraryStore
 
     private var coverHeight: CGFloat { mode == 0 ? 180 : (mode == 2 ? 84 : 130) }
@@ -459,6 +494,11 @@ private struct NotebookCard: View {
 
     @ViewBuilder
     private var cardMenu: some View {
+        if let onRename {
+            Button { onRename() } label: {
+                Label(String(localized: "重命名"), systemImage: "pencil")
+            }
+        }
         Menu {
             ForEach(library.folders, id: \.self) { folder in
                 Button(folder) { library.moveNotebook(note.id, to: folder) }
@@ -478,6 +518,7 @@ private struct NotebookCard: View {
 /// 笔记本列表行。
 private struct NotebookRow: View {
     let note: Notebook
+    var onRename: (() -> Void)? = nil
     @EnvironmentObject var library: LibraryStore
 
     var body: some View {
@@ -502,6 +543,11 @@ private struct NotebookRow: View {
 
     @ViewBuilder
     private var rowMenu: some View {
+        if let onRename {
+            Button { onRename() } label: {
+                Label(String(localized: "重命名"), systemImage: "pencil")
+            }
+        }
         Menu {
             ForEach(library.folders, id: \.self) { folder in
                 Button(folder) { library.moveNotebook(note.id, to: folder) }

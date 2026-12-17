@@ -196,34 +196,77 @@ final class FontStore: ObservableObject {
 
     var allOptions: [FontOption] { systemOptions + importedOptions }
 
-    /// 从文件 URL 导入字体。读取元数据、复制文件、注册、更新索引。
+    /// 从 descriptor 里安全读取字体族名（正确 key 是 kCTFontFamilyNameAttribute / kCTFontNameAttribute）。
+    /// - kCTFontNameAttribute          -> PostScript 名称
+    /// - kCTFontFamilyNameAttribute    -> 族名
+    /// - kCTFontDisplayNameAttribute   -> 显示名
+    private func fontMeta(_ descriptor: CTFontDescriptor) -> (ps: String?, family: String?, display: String?) {
+        let ps = descriptorString(descriptor, kCTFontNameAttribute)
+        let family = descriptorString(descriptor, kCTFontFamilyNameAttribute)
+        let display = descriptorString(descriptor, kCTFontDisplayNameAttribute)
+        return (ps, family, display)
+    }
+
+    /// 从文件 URL 导入字体。
+    /// 流程：校验扩展名 -> 复制到沙盒 -> 先注册 -> 从已注册字体读取真实
+    /// PostScript 名（用于 UIFont(name:) 匹配）-> 更新索引。
+    /// descriptor 的属性 key 必须用 kCTFontNameAttribute（此前误用
+    /// kCTFontPostScriptNameKey 导致读取恒为 nil、导入失败）。
     @discardableResult
     func importFont(from url: URL) -> ImportedFont? {
         let ext = url.pathExtension.lowercased()
         guard ext == "ttf" || ext == "otf" else { return nil }
 
-        // 读取 PostScript 名称（用 descriptor 的 object(forKey:)，iOS16 稳定）。
-        guard let descriptors = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor],
-              let desc = descriptors.first,
-              let psName = descriptorString(desc, kCTFontPostScriptNameKey) else {
-            return nil
-        }
-        // 文件名用 psName + 扩展，避免冲突。
-        let fileName = "\(psName).\(ext)"
+        let originalName = url.deletingPathExtension().lastPathComponent
+        // 用原始文件名做存储名，避免依赖尚未读到的 psName。
+        var fileName = "\(originalName).\(ext)"
+        // 清理文件名中的非法字符。
+        let invalid = CharacterSet(charactersIn: "/\\:%")
+        fileName = fileName.components(separatedBy: invalid).joined()
+        if fileName.isEmpty { fileName = "font-\(UUID().uuidString).\(ext)" }
+
         let dest = root.appendingPathComponent(fileName)
         if fileManager.fileExists(atPath: dest.path) {
+            _ = CTFontManagerUnregisterFontsForURL(dest as CFURL, .process, nil)
             try? fileManager.removeItem(at: dest)
         }
         guard let data = try? Data(contentsOf: url),
               (try? data.write(to: dest, options: .atomic)) != nil else { return nil }
 
-        // 先删除同名旧记录，再注册。
-        imported.removeAll { $0.id == fileName }
-        let ok = registerFont(at: dest)
-        guard ok || UIFont(name: psName, size: 12) != nil else { return nil }
+        // 先注册到进程；注册成功后 CoreText 才能解析出字体的真实属性。
+        _ = registerFont(at: dest)
 
-        let display = descriptorString(desc, kCTFontFamilyNameKey) ?? psName
-        let item = ImportedFont(id: fileName, displayName: display, postScriptName: psName)
+        // 从注册后的字体 descriptors 读取 psName / 族名 / 显示名。
+        let descriptors = (CTFontManagerCreateFontDescriptorsFromURL(dest as CFURL) as? [CTFontDescriptor]) ?? []
+        var psName: String?
+        var family: String?
+        var display: String?
+        for d in descriptors {
+            let meta = fontMeta(d)
+            if psName == nil { psName = meta.ps }
+            if family == nil { family = meta.family }
+            if display == nil { display = meta.display }
+        }
+
+        // 兜底1：descriptor 读不到 psName 时，从已注册字体里按族名反查 UIFont 的真实名称。
+        if psName == nil, let fam = family ?? display {
+            psName = UIFont.fontNames(forFamilyName: fam).first
+        }
+        // 兜底2：仍读不到，接受注册后系统可见的原始名。
+        if psName == nil {
+            psName = UIFont.fontNames(forFamilyName: originalName).first ?? originalName
+        }
+
+        let resolvedPS = psName ?? originalName
+        let ok = registerFont(at: dest)
+        guard ok || UIFont(name: resolvedPS, size: 12) != nil else {
+            try? fileManager.removeItem(at: dest)
+            return nil
+        }
+
+        let finalDisplay = display ?? family ?? resolvedPS
+        imported.removeAll { $0.id == fileName || $0.postScriptName == resolvedPS }
+        let item = ImportedFont(id: fileName, displayName: finalDisplay, postScriptName: resolvedPS)
         imported.append(item)
         persistIndex()
         return item

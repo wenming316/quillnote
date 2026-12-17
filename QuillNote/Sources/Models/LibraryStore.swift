@@ -100,6 +100,15 @@ final class LibraryStore: ObservableObject {
         }
     }
 
+    /// 重命名笔记本标题（仅改标题，不动磁盘目录 id）。
+    func renameNotebook(_ id: UUID, to title: String) {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              var note = notebooks.first(where: { $0.id == id }) else { return }
+        note.title = trimmed
+        update(note)
+    }
+
     /// 把笔记本移入文件夹；folder 为 nil 表示移出到“全部笔记”。
     func moveNotebook(_ id: UUID, to folder: String?) {
         guard var note = notebooks.first(where: { $0.id == id }) else { return }
