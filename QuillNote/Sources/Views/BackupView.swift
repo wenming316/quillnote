@@ -15,6 +15,7 @@ struct BackupView: View {
     @State private var busyText = ""
     @State private var message: String?
     @State private var confirmingRestore: WebDAVClient.RemoteFile?
+    @State private var confirmingIncrementalRestore = false
     @State private var didLoadPassword = false
 
     private let keychainService = "QuillNote.NASBackup"
@@ -63,15 +64,20 @@ struct BackupView: View {
                 Text(String(localized: "仅支持 HTTPS WebDAV（群晖、威联通等 NAS）。使用自签证书请开启上方开关。"))
             }
 
-            Section(String(localized: "备份")) {
+            Section(String(localized: "增量备份与恢复")) {
                 Button {
                     let root = library.storageRoot
                     run(String(localized: "正在备份…")) { client in
-                        let name = try await BackupService.backup(client: client, root: root)
-                        self.message = String(format: String(localized: "已备份：%@"), name)
+                        let summary = try await BackupService.incrementalBackup(client: client, root: root)
+                        self.message = String(format: String(localized: "备份完成：%@"), summary.backupMessage)
                     }
                 } label: {
-                    Label(String(localized: "立即备份到 NAS"), systemImage: "externaldrive.badge.icloud")
+                    Label(String(localized: "增量备份到 NAS"), systemImage: "externaldrive.badge.icloud")
+                }
+                Button {
+                    confirmingIncrementalRestore = true
+                } label: {
+                    Label(String(localized: "从 NAS 增量恢复"), systemImage: "arrow.triangle.2.circlepath")
                 }
                 Button {
                     run(String(localized: "正在获取备份列表…")) { client in
@@ -83,6 +89,10 @@ struct BackupView: View {
                 } label: {
                     Label(String(localized: "列出 NAS 上的备份"), systemImage: "list.bullet")
                 }
+            } header: {
+                Text(String(localized: "增量备份与恢复"))
+            } footer: {
+                Text(String(localized: "备份仅上传新增或有修改的笔记本；恢复仅更新本地没有或云端较新的笔记本，不覆盖本地更新的内容。"))
             }
 
             if !remoteFiles.isEmpty {
@@ -138,6 +148,12 @@ struct BackupView: View {
         } message: {
             Text(String(localized: "恢复会把备份中的笔记本加入书架：本地没有的会新增，备份更新的会覆盖，本地更新的会保留。继续？"))
         }
+        .alert(String(localized: "增量恢复"), isPresented: $confirmingIncrementalRestore) {
+            Button(String(localized: "取消"), role: .cancel) {}
+            Button(String(localized: "恢复"), role: .destructive) { incrementalRestoreAndReport() }
+        } message: {
+            Text(String(localized: "仅恢复本地没有或云端较新的笔记本，不覆盖本地更新的内容。继续？"))
+        }
         .onAppear { loadPassword() }
         .disabled(busy)
     }
@@ -158,6 +174,7 @@ struct BackupView: View {
         }
     }
 
+    /// 单本恢复（列表点某本）。
     private func restoreAndReport(_ file: WebDAVClient.RemoteFile) {
         savePassword()
         guard let client = try? makeClient() else {
@@ -170,10 +187,31 @@ struct BackupView: View {
         Task {
             defer { busy = false }
             do {
-                let summary = try await BackupService.restore(client: client, file: file, root: root)
+                try await BackupService.restoreOne(file: file, client: client, root: root)
                 await MainActor.run { self.library.reloadFromDisk() }
-                let detail = summary.message
-                self.message = String(format: String(localized: "恢复完成：%@"), detail)
+                self.message = String(localized: "已恢复所选笔记本")
+            } catch {
+                self.message = error.localizedDescription
+            }
+        }
+    }
+
+    /// 增量恢复全部：只恢复本地没有或云端较新的笔记本。
+    private func incrementalRestoreAndReport() {
+        savePassword()
+        guard let client = try? makeClient() else {
+            message = String(localized: "请填写有效的 https 服务器地址")
+            return
+        }
+        let root = library.storageRoot
+        busy = true
+        busyText = String(localized: "正在恢复…")
+        Task {
+            defer { busy = false }
+            do {
+                let summary = try await BackupService.incrementalRestore(client: client, root: root)
+                await MainActor.run { self.library.reloadFromDisk() }
+                self.message = String(format: String(localized: "恢复完成：%@"), summary.restoreMessage)
             } catch {
                 self.message = error.localizedDescription
             }

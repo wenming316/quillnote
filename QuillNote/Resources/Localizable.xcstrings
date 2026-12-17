@@ -56,6 +56,17 @@
         }
       }
     },
+    "上传 %d 本": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上传 %d 本"
+          }
+        }
+      }
+    },
     "中锋": {
       "comment": "",
       "localizations": {
@@ -89,6 +100,17 @@
         }
       }
     },
+    "仅恢复本地没有或云端较新的笔记本，不覆盖本地更新的内容。继续？": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅恢复本地没有或云端较新的笔记本，不覆盖本地更新的内容。继续？"
+          }
+        }
+      }
+    },
     "仅支持 HTTPS WebDAV（群晖、威联通等 NAS）。使用自签证书请开启上方开关。": {
       "comment": "",
       "localizations": {
@@ -96,6 +118,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "仅支持 HTTPS WebDAV（群晖、威联通等 NAS）。使用自签证书请开启上方开关。"
+          }
+        }
+      }
+    },
+    "从 NAS 增量恢复": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从 NAS 增量恢复"
           }
         }
       }
@@ -265,6 +298,39 @@
         }
       }
     },
+    "增量备份与恢复": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "增量备份与恢复"
+          }
+        }
+      }
+    },
+    "增量备份到 NAS": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "增量备份到 NAS"
+          }
+        }
+      }
+    },
+    "增量恢复": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "增量恢复"
+          }
+        }
+      }
+    },
     "备份": {
       "comment": "",
       "localizations": {
@@ -298,6 +364,28 @@
         }
       }
     },
+    "备份仅上传新增或有修改的笔记本；恢复仅更新本地没有或云端较新的笔记本，不覆盖本地更新的内容。": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "备份仅上传新增或有修改的笔记本；恢复仅更新本地没有或云端较新的笔记本，不覆盖本地更新的内容。"
+          }
+        }
+      }
+    },
+    "备份完成：%@": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "备份完成：%@"
+          }
+        }
+      }
+    },
     "备份文件无效或已损坏": {
       "comment": "",
       "localizations": {
@@ -316,6 +404,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "备份来自更新版本的应用，请先升级应用"
+          }
+        }
+      }
+    },
+    "失败 %d 本": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "失败 %d 本"
           }
         }
       }
@@ -448,6 +547,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "已导入 %d 页"
+          }
+        }
+      }
+    },
+    "已恢复所选笔记本": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已恢复所选笔记本"
           }
         }
       }
@@ -749,6 +859,17 @@
         }
       }
     },
+    "未变化 %d 本": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未变化 %d 本"
+          }
+        }
+      }
+    },
     "未命名笔记本": {
       "comment": "",
       "localizations": {
@@ -877,6 +998,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "没有可备份的笔记本"
+          }
+        }
+      }
+    },
+    "没有需要备份的笔记本": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有需要备份的笔记本"
+          }
+        }
+      }
+    },
+    "没有需要恢复的笔记本": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有需要恢复的笔记本"
           }
         }
       }
@@ -1020,6 +1163,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "笔记本没有可导出的页面"
+          }
+        }
+      }
+    },
+    "笔记本目录为空": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "笔记本目录为空"
           }
         }
       }
@@ -1218,6 +1372,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "页面"
+          }
+        }
+      }
+    },
+    "首个错误：%@": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "首个错误：%@"
           }
         }
       }

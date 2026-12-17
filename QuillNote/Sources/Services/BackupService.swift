@@ -1,15 +1,16 @@
 import Foundation
 
-/// 整库备份服务：把 QuillNote 目录（全部笔记本 / 笔迹 / 素材）打包成单个备份文件，
-/// 经 WebDAV 上传；恢复时下载解包，按笔记本合并（不覆盖本地更新的版本），保留回收站状态。
-/// 打包格式为自研轻量容器（纯 Foundation，零第三方依赖），比 AppleArchive 更易控、编译风险更低。
+/// 整库增量备份服务：每个笔记本独立打包成一个备份文件（纯 ASCII 文件名，规避 WebDAV 中文路径编码问题），
+/// 备份时只上传「新增或自上次备份后有修改」的笔记本；恢复时只恢复「本地没有或云端更新」的笔记本。
+/// 打包格式为自研轻量容器（纯 Foundation，零第三方依赖）。
 enum BackupService {
-    static let fileExtension = "quillbackup"
-    static let magic = "QNBK1"
-    static let version: Int32 = 1
+    static let fileExtension = "qnbk"
+    static let magic = "QNBK2"
+    static let version: Int32 = 2
 
     enum BackupError: LocalizedError {
         case emptyLibrary
+        case noRemoteBackup
         case badBackup
         case newerVersion
         case packFailed(String)
@@ -19,6 +20,7 @@ enum BackupService {
         var errorDescription: String? {
             switch self {
             case .emptyLibrary: return String(localized: "没有可备份的笔记本")
+            case .noRemoteBackup: return String(localized: "NAS 上还没有备份")
             case .badBackup: return String(localized: "备份文件无效或已损坏")
             case .newerVersion: return String(localized: "备份来自更新版本的应用，请先升级应用")
             case .packFailed(let m): return String(format: String(localized: "打包失败：%@"), m)
@@ -28,47 +30,108 @@ enum BackupService {
         }
     }
 
-    /// 恢复结果摘要。
+    /// 一次备份/恢复的结果摘要。firstError 记录首个失败原因，便于用户反馈定位。
     struct Summary: Sendable, Equatable {
-        var added = 0       // 本地没有，新增
-        var updated = 0     // 备份更新，覆盖
-        var unchanged = 0   // 本地已是最新，跳过
+        var uploaded = 0     // 备份：本次上传
+        var added = 0       // 恢复：本地没有，新增
+        var updated = 0     // 恢复：云端更新，覆盖
+        var skipped = 0     // 未变化，跳过（备份与恢复共用）
+        var failed = 0
+        var firstError: String?
 
-        var message: String {
+        /// 备份结果文案。
+        var backupMessage: String {
+            var parts: [String] = []
+            if uploaded > 0 { parts.append(String(format: String(localized: "上传 %d 本"), uploaded)) }
+            if skipped > 0 { parts.append(String(format: String(localized: "未变化 %d 本"), skipped)) }
+            if failed > 0 { parts.append(String(format: String(localized: "失败 %d 本"), failed)) }
+            var base = parts.isEmpty ? String(localized: "没有需要备份的笔记本") : parts.joined(separator: "，")
+            if let e = firstError { base += "\n" + String(format: String(localized: "首个错误：%@"), e) }
+            return base
+        }
+
+        /// 恢复结果文案。
+        var restoreMessage: String {
             var parts: [String] = []
             if added > 0 { parts.append(String(format: String(localized: "新增 %d 本"), added)) }
             if updated > 0 { parts.append(String(format: String(localized: "更新 %d 本"), updated)) }
-            if unchanged > 0 { parts.append(String(format: String(localized: "跳过 %d 本（本地已是最新）"), unchanged)) }
-            return parts.isEmpty ? String(localized: "备份中没有笔记本") : parts.joined(separator: "，")
+            if skipped > 0 { parts.append(String(format: String(localized: "未变化 %d 本"), skipped)) }
+            if failed > 0 { parts.append(String(format: String(localized: "失败 %d 本"), failed)) }
+            var base = parts.isEmpty ? String(localized: "没有需要恢复的笔记本") : parts.joined(separator: "，")
+            if let e = firstError { base += "\n" + String(format: String(localized: "首个错误：%@"), e) }
+            return base
         }
     }
 
-    // MARK: - 打包
-
-    /// 备份文件名：QuillNote备份 yyyy-MM-dd HHmm.quillbackup
-    static func backupFileName(now: Date = Date()) -> String {
-        let fmt = DateFormatter()
-        fmt.dateFormat = "yyyy-MM-dd HHmm"
-        fmt.locale = Locale(identifier: "zh_CN")
-        return "QuillNote备份 \(fmt.string(from: now)).\(fileExtension)"
+    /// 笔记本的备份标识：id + 修改时间（毫秒）。
+    struct NoteStamp: Sendable, Equatable {
+        let id: UUID
+        let modifiedMs: Int64
     }
 
-    /// 把 root 目录下所有文件打成一个备份文件，返回临时文件 URL。
-    static func createBackupFile(root: URL, now: Date = Date()) throws -> URL {
+    // MARK: - 文件名（纯 ASCII）
+
+    /// qn-<uuid>-<毫秒时间戳>.qnbk —— 全 ASCII，规避 WebDAV 中文路径重复编码导致下载失败。
+    static func backupFileName(id: UUID, modifiedMs: Int64) -> String {
+        "qn-\(id.uuidString)-\(modifiedMs).\(fileExtension)"
+    }
+
+    /// 解析备份文件名，取出 id 与修改时间戳。
+    static func parse(fileName: String) -> NoteStamp? {
+        guard fileName.hasPrefix("qn-"), fileName.hasSuffix(".\(fileExtension)") else { return nil }
+        let core = String(fileName.dropFirst(3).dropLast(fileExtension.count + 1)) // "<uuid>-<ms>"
+        guard let dash = core.lastIndex(of: "-") else { return nil }
+        let uuidStr = String(core[..<dash])
+        let msStr = String(core[core.index(after: dash)...])
+        guard let id = UUID(uuidString: uuidStr), let ms = Int64(msStr) else { return nil }
+        return NoteStamp(id: id, modifiedMs: ms)
+    }
+
+    private static func ms(_ date: Date) -> Int64 {
+        Int64(date.timeIntervalSince1970 * 1000)
+    }
+
+    // MARK: - 读取本地笔记本
+
+    /// 从磁盘读取所有笔记本的 id 与修改时间（不依赖内存状态，恢复后能立即反映落盘结果）。
+    static func localNotes(in root: URL) -> [NoteStamp] {
         let fm = FileManager.default
-        guard fm.fileExists(atPath: root.path) else { throw BackupError.emptyLibrary }
+        let dir = root.appendingPathComponent("notebooks", isDirectory: true)
+        guard let subs = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey]) else {
+            return []
+        }
+        let decoder = JSONDecoder()
+        var result: [NoteStamp] = []
+        for sub in subs {
+            let isDir = (try? sub.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+            guard isDir, let id = UUID(uuidString: sub.lastPathComponent) else { continue }
+            let manifest = sub.appendingPathComponent("notebook.json")
+            guard let data = try? Data(contentsOf: manifest),
+                  let note = try? decoder.decode(Notebook.self, from: data) else { continue }
+            result.append(NoteStamp(id: id, modifiedMs: ms(note.modifiedAt)))
+        }
+        return result
+    }
+
+    // MARK: - 单本打包 / 解包
+
+    /// 把某本笔记本目录打包成容器数据（路径相对该笔记本目录）。
+    private static func packNotebook(_ id: UUID, in root: URL) throws -> Data {
+        let fm = FileManager.default
+        let dir = root.appendingPathComponent("notebooks/\(id.uuidString)", isDirectory: true)
+        guard fm.fileExists(atPath: dir.path) else { throw BackupError.emptyLibrary }
 
         var entries: [(path: String, data: Data)] = []
-        let enumerator = fm.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey],
+        let enumerator = fm.enumerator(at: dir, includingPropertiesForKeys: [.isRegularFileKey],
                                        options: [.skipsHiddenFiles])
         while let item = enumerator?.nextObject() as? URL {
             let isFile = (try? item.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) ?? false
             guard isFile else { continue }
-            let relative = item.path.replacingOccurrences(of: root.path + "/", with: "")
+            let relative = item.path.replacingOccurrences(of: dir.path + "/", with: "")
             guard let data = try? Data(contentsOf: item) else { continue }
             entries.append((relative, data))
         }
-        guard !entries.isEmpty else { throw BackupError.emptyLibrary }
+        guard !entries.isEmpty else { throw BackupError.packFailed(String(localized: "笔记本目录为空")) }
 
         var out = Data()
         out.append(contentsOf: Array(magic.utf8))
@@ -81,40 +144,20 @@ enum BackupService {
             appendInt64(Int64(entry.data.count), to: &out)
             out.append(entry.data)
         }
-
-        let temp = fm.temporaryDirectory
-            .appendingPathComponent("backup-\(UUID().uuidString).\(fileExtension)")
-        do {
-            try out.write(to: temp, options: .atomic)
-        } catch {
-            throw BackupError.packFailed(error.localizedDescription)
-        }
-        return temp
+        return out
     }
 
-    // MARK: - 解包
-
-    /// 把备份文件解包到临时目录，返回目录 URL。
-    static func extractBackup(_ fileURL: URL) throws -> URL {
-        guard let data = try? Data(contentsOf: fileURL) else { throw BackupError.badBackup }
-        do {
-            let entries = try parseContainer(data)
-            let fm = FileManager.default
-            let dir = fm.temporaryDirectory.appendingPathComponent("restore-\(UUID().uuidString)", isDirectory: true)
-            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
-            for entry in entries {
-                // 安全：拒绝绝对路径与 .. 穿越，防止恶意备份写到沙盒外。
-                guard !entry.path.hasPrefix("/"),
-                      !(entry.path as NSString).pathComponents.contains("..") else { continue }
-                let target = dir.appendingPathComponent(entry.path)
-                try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try entry.data.write(to: target, options: .atomic)
-            }
-            return dir
-        } catch let err as BackupError {
-            throw err
-        } catch {
-            throw BackupError.unpackFailed(error.localizedDescription)
+    /// 把容器数据解包到目标目录（该笔记本目录本身）。
+    private static func unpackNotebook(_ data: Data, to dir: URL) throws {
+        let entries = try parseContainer(data)
+        let fm = FileManager.default
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        for entry in entries {
+            guard !entry.path.hasPrefix("/"),
+                  !(entry.path as NSString).pathComponents.contains("..") else { continue }
+            let target = dir.appendingPathComponent(entry.path)
+            try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try entry.data.write(to: target, options: .atomic)
         }
     }
 
@@ -141,104 +184,113 @@ enum BackupService {
             cursor += pathLen
             let dataLen = Int(readInt64(data, &cursor))
             guard dataLen >= 0, cursor + dataLen <= data.count else { throw BackupError.badBackup }
-            let payload = data.subdata(in: cursor..<(cursor + dataLen))
+            result.append((path, data.subdata(in: cursor..<(cursor + dataLen))))
             cursor += dataLen
-            result.append((path, payload))
         }
         return result
     }
 
-    // MARK: - 合并恢复
+    // MARK: - 增量备份
 
-    /// 把解包目录里的笔记本合并回真实 root。策略：
-    /// - 本地没有该 id → 整目录复制进书架（含笔迹/素材/回收站状态）。
-    /// - 本地有 → 比较 notebook.json 的 modifiedAt：备份更新则覆盖，否则保留本地。
-    ///   删除走 update() 会更新 modifiedAt，故删除状态能被正确恢复、不会误判。
-    /// - 调用方在完成后需 library.reloadFromDisk()。
-    static func merge(from extractedDir: URL, into root: URL) throws -> Summary {
-        let fm = FileManager.default
-        let incomingNotebooks = extractedDir.appendingPathComponent("notebooks", isDirectory: true)
-        guard fm.fileExists(atPath: incomingNotebooks.path) else { throw BackupError.badBackup }
-        let localNotebooks = root.appendingPathComponent("notebooks", isDirectory: true)
-        try fm.createDirectory(at: localNotebooks, withIntermediateDirectories: true)
+    /// 只上传「云端不存在同名文件」的笔记本（同名 = id 与修改时间未变 = 增量未变化）。
+    static func incrementalBackup(client: WebDAVClient, root: URL) async throws -> Summary {
+        let locals = localNotes(in: root)
+        guard !locals.isEmpty else { throw BackupError.emptyLibrary }
+        try await client.ensureDirectory()
+        let remoteNames = Set((try await client.listFiles()).map { $0.name })
 
-        let decoder = JSONDecoder()
-        let encoder = JSONEncoder()
-        var summary = Summary()
-
-        let incoming = (try? fm.contentsOfDirectory(at: incomingNotebooks, includingPropertiesForKeys: [.isDirectoryKey])) ?? []
-        for srcDir in incoming {
-            let isDir = (try? srcDir.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
-            guard isDir else { continue }
-            let id = srcDir.lastPathComponent
-            guard UUID(uuidString: id) != nil else { continue }
-            let srcManifest = srcDir.appendingPathComponent("notebook.json")
-            guard let srcData = try? Data(contentsOf: srcManifest),
-                  let srcNote = try? decoder.decode(Notebook.self, from: srcData) else { continue }
-
-            let dstDir = localNotebooks.appendingPathComponent(id, isDirectory: true)
-            if !fm.fileExists(atPath: dstDir.path) {
-                do {
-                    try fm.moveItem(at: srcDir, to: dstDir)
-                    summary.added += 1
-                } catch {
-                    throw BackupError.restoreFailed(error.localizedDescription)
-                }
+        var s = Summary()
+        for note in locals {
+            let name = backupFileName(id: note.id, modifiedMs: note.modifiedMs)
+            if remoteNames.contains(name) {
+                s.skipped += 1
                 continue
             }
-
-            // 本地已有：比较时间决定保留谁。
-            let dstManifest = dstDir.appendingPathComponent("notebook.json")
-            let localNote = (try? Data(contentsOf: dstManifest)).flatMap { try? decoder.decode(Notebook.self, from: $0) }
-            let localDate = localNote?.modifiedAt ?? Date.distantPast
-            if srcNote.modifiedAt > localDate {
-                // 备份更新：把 src 内容覆盖进去（先删本地目录，再移动）。
-                do {
-                    try fm.removeItem(at: dstDir)
-                    try fm.moveItem(at: srcDir, to: dstDir)
-                    summary.updated += 1
-                } catch {
-                    throw BackupError.restoreFailed(error.localizedDescription)
-                }
-            } else {
-                summary.unchanged += 1
+            do {
+                let data = try packNotebook(note.id, in: root)
+                try await client.upload(data, to: name)
+                s.uploaded += 1
+            } catch {
+                s.failed += 1
+                if s.firstError == nil { s.firstError = error.localizedDescription }
             }
-            _ = encoder // 保持编译器不告警（编码器预留给未来写回场景）
         }
-        return summary
+        return s
     }
 
-    /// 备份到 NAS：生成单文件 → 确保目录 → 上传。
-    static func backup(client: WebDAVClient, root: URL, now: Date = Date()) async throws -> String {
-        let file = try await Task.detached(priority: .userInitiated) {
-            try createBackupFile(root: root, now: now)
-        }.value
-        defer { try? FileManager.default.removeItem(at: file) }
-        let data = try Data(contentsOf: file)
-        try await client.ensureDirectory()
-        let name = backupFileName(now: now)
-        try await client.upload(data, to: name)
-        return name
-    }
+    // MARK: - 增量恢复
 
-    /// 列出 NAS 上的备份文件（按名称倒序，最新在前）。
+    /// 列出云端备份（过滤本格式，按文件名倒序）。
     static func remoteBackups(client: WebDAVClient) async throws -> [WebDAVClient.RemoteFile] {
         try await client.ensureDirectory()
-        let all = try await client.listFiles()
-        return all.filter { $0.name.hasSuffix(".\(fileExtension)") }
-                  .sorted { $0.name > $1.name }
+        return (try await client.listFiles())
+            .filter { parse(fileName: $0.name) != nil }
+            .sorted { $0.name > $1.name }
     }
 
-    /// 从 NAS 下载一个备份并合并恢复。
-    static func restore(client: WebDAVClient, file: WebDAVClient.RemoteFile, root: URL) async throws -> Summary {
+    /// 增量恢复：对每个 id 只取云端最新版本，且与本地比较——本地没有或云端更新才恢复。
+    static func incrementalRestore(client: WebDAVClient, root: URL) async throws -> Summary {
+        try await client.ensureDirectory()
+        let remote = try await client.listFiles()
+
+        // 每个 id 只保留修改时间最大的那个备份文件。
+        var latest: [UUID: (ms: Int64, file: WebDAVClient.RemoteFile)] = [:]
+        for file in remote {
+            guard let stamp = parse(fileName: file.name) else { continue }
+            if let cur = latest[stamp.id], cur.ms >= stamp.modifiedMs { continue }
+            latest[stamp.id] = (stamp.modifiedMs, file)
+        }
+        guard !latest.isEmpty else { throw BackupError.noRemoteBackup }
+
+        let localMap = Dictionary(uniqueKeysWithValues: localNotes(in: root).map { ($0.id, $0) })
+        var s = Summary()
+        let fm = FileManager.default
+        let notebooksDir = root.appendingPathComponent("notebooks", isDirectory: true)
+        try fm.createDirectory(at: notebooksDir, withIntermediateDirectories: true)
+
+        for (id, entry) in latest {
+            let needRestore: Bool
+            if let local = localMap[id] {
+                needRestore = entry.ms > local.modifiedMs
+            } else {
+                needRestore = true
+            }
+            if !needRestore {
+                s.skipped += 1
+                continue
+            }
+            do {
+                try await restoreOne(id: id, file: entry.file, client: client, root: root)
+                if localMap[id] == nil { s.added += 1 } else { s.updated += 1 }
+            } catch {
+                s.failed += 1
+                if s.firstError == nil { s.firstError = error.localizedDescription }
+            }
+        }
+        return s
+    }
+
+    /// 恢复指定的单个备份文件（列表点某本时用）。
+    @discardableResult
+    static func restoreOne(id: UUID, file: WebDAVClient.RemoteFile, client: WebDAVClient, root: URL) async throws -> Bool {
         let data = try await client.download(file.name)
-        let temp = FileManager.default.temporaryDirectory
-            .appendingPathComponent("nas-restore-\(UUID().uuidString).\(fileExtension)")
-        try data.write(to: temp)
-        defer { try? FileManager.default.removeItem(at: temp) }
-        let dir = try extractBackup(temp)
-        defer { try? FileManager.default.removeItem(at: dir) }
-        return try merge(from: dir, into: root)
+        let fm = FileManager.default
+        let tmp = fm.temporaryDirectory.appendingPathComponent("qnrestore-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: tmp, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tmp) }
+        try unpackNotebook(data, to: tmp)
+
+        let dst = root.appendingPathComponent("notebooks/\(id.uuidString)", isDirectory: true)
+        if fm.fileExists(atPath: dst.path) { try fm.removeItem(at: dst) }
+        try fm.moveItem(at: tmp, to: dst)
+        return true
+    }
+
+    /// 从列表文件名恢复单本（解析 id 后调用 restoreOne）。
+    @discardableResult
+    static func restoreOne(file: WebDAVClient.RemoteFile, client: WebDAVClient, root: URL) async throws -> Bool {
+        guard let stamp = parse(fileName: file.name) else { throw BackupError.badBackup }
+        return try await restoreOne(id: stamp.id, file: file, client: client, root: root)
     }
 
     // MARK: - 二进制读写小工具
