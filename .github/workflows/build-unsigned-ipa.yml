@@ -1,0 +1,124 @@
+name: Build QuillNote Unsigned IPA
+
+# 用途：在 GitHub 托管的 macOS 虚拟机上，把 QuillNote 编译打包成未签名 .ipa，
+#       仅供自签安装（TrollStore / AltStore / SideStore / Sideloadly），不签名不分发。
+# 目标最低系统：iOS 16.6 —— 全项目只用 16.6 可用 API，原生编译，无需降级。
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Unsigned IPA (macOS runner)
+    runs-on: macos-15
+    timeout-minutes: 90
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # 固定 Xcode 16.4（iOS 18.5 SDK / Swift 6.1）：
+      # 用较新的 SDK 编译、部署目标设为 16.6，可产出兼容 iOS 16.6 的二进制。
+      - name: Select Xcode
+        run: |
+          set -o pipefail
+          X="/Applications/Xcode_16.4.app"
+          if [ -d "$X" ]; then
+            sudo xcode-select -s "$X/Contents/Developer"
+            echo "Using $X"
+          else
+            echo "::warning::Xcode 16.4 not found; falling back to highest available."
+            Y=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -1 || true)
+            [ -n "$Y" ] && sudo xcode-select -s "$Y/Contents/Developer"
+          fi
+          xcodebuild -version
+          sudo xcodebuild -license accept || true
+
+      - name: Archive (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild archive \
+            -project QuillNote.xcodeproj \
+            -scheme QuillNote \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/QuillNote.xcarchive" \
+            IPHONEOS_DEPLOYMENT_TARGET=16.6 \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS=Config/QuillNote.entitlements \
+            DEVELOPMENT_TEAM="" \
+            ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES=YES \
+            LD_RUNPATH_SEARCH_PATHS='$(inherited) @executable_path/Frameworks @loader_path/Frameworks' \
+            > "$RUNNER_TEMP/archive.log" 2>&1 || \
+            { echo "===== archive.log tail ====="; tail -n 300 "$RUNNER_TEMP/archive.log"; exit 1; }
+          echo "===== archive.log tail (success) ====="
+          tail -n 20 "$RUNNER_TEMP/archive.log"
+
+      - name: Package unsigned IPA
+        id: package
+        env:
+          VERSION: "1.0.0"
+          BUILD: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/QuillNote.xcarchive/Products/Applications/QuillNote.app"
+          if [ ! -d "$APP" ]; then
+            echo "::error::Archived app not found at $APP"
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/payload/Payload"
+          cp -R "$APP" "$RUNNER_TEMP/payload/Payload/QuillNote.app"
+
+          FINAL="$RUNNER_TEMP/payload/Payload/QuillNote.app"
+          echo "===== 主二进制系统框架依赖 ====="
+          otool -L "$FINAL/QuillNote" | grep '/System/Library/Frameworks/' | sed 's/.*Frameworks\///' || true
+          echo "===== 部署目标 ====="
+          python3 -c "import plistlib; print(plistlib.load(open('$FINAL/Info.plist','rb')).get('MinimumOSVersion'))" || true
+
+          IPA_NAME="QuillNote-${VERSION}-build${BUILD}-ios16.6-unsigned.ipa"
+          ( cd "$RUNNER_TEMP/payload" && ditto -c -k --sequesterRsrc --keepParent Payload "$RUNNER_TEMP/$IPA_NAME" )
+          shasum -a 256 "$RUNNER_TEMP/$IPA_NAME" | tee "$RUNNER_TEMP/$IPA_NAME.sha256"
+          echo "ipa_path=$RUNNER_TEMP/$IPA_NAME" >> "$GITHUB_OUTPUT"
+          echo "ipa_name=$IPA_NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Upload unsigned IPA (artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: QuillNote-unsigned-IPA-ios16.6
+          path: |
+            ${{ steps.package.outputs.ipa_path }}
+            ${{ steps.package.outputs.ipa_path }}.sha256
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Upload dSYM
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: QuillNote-dSYM-ios16.6
+          path: ${{ runner.temp }}/QuillNote.xcarchive/dSYMs/**/*.dSYM
+          if-no-files-found: ignore
+          retention-days: 90
+
+      - name: Upload archive log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: archive-log
+          path: ${{ runner.temp }}/archive.log
+          if-no-files-found: ignore
+
+      - name: Summary
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<'EOF'
+          ## QuillNote 未签名 IPA 构建完成
+          - 产物：`${{ steps.package.outputs.ipa_name }}`
+          - 最低系统：iOS 16.6
+          - 用途：仅自签安装（TrollStore / AltStore / SideStore），需自行重签。
+          EOF

@@ -1,0 +1,4 @@
+BUNDLE_ID_PREFIX = com.quillnote
+BUNDLE_ID_PREFIX[sdk=macosx*] = com.quillnote.mac
+APP_ENTITLEMENTS = Config/QuillNote.entitlements
+APP_GROUP = group.com.quillnote.app
