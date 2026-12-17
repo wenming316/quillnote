@@ -1,6 +1,17 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
+    "NAS 上还没有备份": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NAS 上还没有备份"
+          }
+        }
+      }
+    },
     "PDF 文件无法读取": {
       "comment": "",
       "localizations": {
@@ -8,6 +19,39 @@
           "stringUnit": {
             "state": "translated",
             "value": "PDF 文件无法读取"
+          }
+        }
+      }
+    },
+    "WebDAV 地址无效，需以 https:// 开头": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WebDAV 地址无效，需以 https:// 开头"
+          }
+        }
+      }
+    },
+    "WebDAV 用户名或密码错误": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WebDAV 用户名或密码错误"
+          }
+        }
+      }
+    },
+    "WebDAV 请求失败（HTTP %d）": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WebDAV 请求失败（HTTP %d）"
           }
         }
       }
@@ -23,6 +67,17 @@
         }
       }
     },
+    "云端备份": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "云端备份"
+          }
+        }
+      }
+    },
     "五线谱": {
       "comment": "",
       "localizations": {
@@ -34,6 +89,39 @@
         }
       }
     },
+    "仅支持 HTTPS WebDAV（群晖、威联通等 NAS）。使用自签证书请开启上方开关。": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅支持 HTTPS WebDAV（群晖、威联通等 NAS）。使用自签证书请开启上方开关。"
+          }
+        }
+      }
+    },
+    "从 NAS 恢复": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从 NAS 恢复"
+          }
+        }
+      }
+    },
+    "信任自签 HTTPS 证书": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "信任自签 HTTPS 证书"
+          }
+        }
+      }
+    },
     "关": {
       "comment": "",
       "localizations": {
@@ -41,6 +129,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "关"
+          }
+        }
+      }
+    },
+    "列出 NAS 上的备份": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "列出 NAS 上的备份"
           }
         }
       }
@@ -155,6 +254,72 @@
         }
       }
     },
+    "地址": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "地址"
+          }
+        }
+      }
+    },
+    "备份": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "备份"
+          }
+        }
+      }
+    },
+    "备份与恢复": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "备份与恢复"
+          }
+        }
+      }
+    },
+    "备份中没有笔记本": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "备份中没有笔记本"
+          }
+        }
+      }
+    },
+    "备份文件无效或已损坏": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "备份文件无效或已损坏"
+          }
+        }
+      }
+    },
+    "备份来自更新版本的应用，请先升级应用": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "备份来自更新版本的应用，请先升级应用"
+          }
+        }
+      }
+    },
     "好": {
       "comment": "",
       "localizations": {
@@ -173,6 +338,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "完成"
+          }
+        }
+      }
+    },
+    "密码": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "密码"
           }
         }
       }
@@ -254,6 +430,17 @@
         }
       }
     },
+    "已备份：%@": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已备份：%@"
+          }
+        }
+      }
+    },
     "已导入 %d 页": {
       "comment": "",
       "localizations": {
@@ -320,6 +507,39 @@
         }
       }
     },
+    "恢复会把备份中的笔记本加入书架：本地没有的会新增，备份更新的会覆盖，本地更新的会保留。继续？": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复会把备份中的笔记本加入书架：本地没有的会新增，备份更新的会覆盖，本地更新的会保留。继续？"
+          }
+        }
+      }
+    },
+    "恢复失败：%@": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复失败：%@"
+          }
+        }
+      }
+    },
+    "恢复完成：%@": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复完成：%@"
+          }
+        }
+      }
+    },
     "我的笔记": {
       "comment": "",
       "localizations": {
@@ -338,6 +558,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "扁锋"
+          }
+        }
+      }
+    },
+    "打包失败：%@": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打包失败：%@"
+          }
+        }
+      }
+    },
+    "提示": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "提示"
           }
         }
       }
@@ -371,6 +613,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "撤销"
+          }
+        }
+      }
+    },
+    "新增 %d 本": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新增 %d 本"
           }
         }
       }
@@ -430,6 +683,17 @@
         }
       }
     },
+    "无法解析服务器返回": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法解析服务器返回"
+          }
+        }
+      }
+    },
     "日程": {
       "comment": "",
       "localizations": {
@@ -448,6 +712,39 @@
           "stringUnit": {
             "state": "translated",
             "value": "暂不支持格式 %@"
+          }
+        }
+      }
+    },
+    "更新 %d 本": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新 %d 本"
+          }
+        }
+      }
+    },
+    "服务器未返回数据": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器未返回数据"
+          }
+        }
+      }
+    },
+    "服务器设置": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器设置"
           }
         }
       }
@@ -485,6 +782,28 @@
         }
       }
     },
+    "正在备份…": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在备份…"
+          }
+        }
+      }
+    },
+    "正在恢复…": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在恢复…"
+          }
+        }
+      }
+    },
     "正在生成 PDF…": {
       "comment": "",
       "localizations": {
@@ -492,6 +811,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在生成 PDF…"
+          }
+        }
+      }
+    },
+    "正在获取备份列表…": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在获取备份列表…"
+          }
+        }
+      }
+    },
+    "正在连接…": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在连接…"
           }
         }
       }
@@ -525,6 +866,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "此笔记本将被永久删除，无法恢复。"
+          }
+        }
+      }
+    },
+    "没有可备份的笔记本": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有可备份的笔记本"
+          }
+        }
+      }
+    },
+    "测试连接": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "测试连接"
           }
         }
       }
@@ -595,6 +958,17 @@
         }
       }
     },
+    "用户名": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用户名"
+          }
+        }
+      }
+    },
     "皮革": {
       "comment": "",
       "localizations": {
@@ -613,6 +987,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "空白"
+          }
+        }
+      }
+    },
+    "立即备份到 NAS": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "立即备份到 NAS"
           }
         }
       }
@@ -705,6 +1090,28 @@
         }
       }
     },
+    "解包失败：%@": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "解包失败：%@"
+          }
+        }
+      }
+    },
+    "请填写有效的 https 服务器地址": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请填写有效的 https 服务器地址"
+          }
+        }
+      }
+    },
     "调整并裁剪": {
       "comment": "",
       "localizations": {
@@ -712,6 +1119,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "调整并裁剪"
+          }
+        }
+      }
+    },
+    "跳过 %d 本（本地已是最新）": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跳过 %d 本（本地已是最新）"
           }
         }
       }
@@ -734,6 +1152,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "还没有笔记"
+          }
+        }
+      }
+    },
+    "连接": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接"
+          }
+        }
+      }
+    },
+    "连接成功": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接成功"
           }
         }
       }

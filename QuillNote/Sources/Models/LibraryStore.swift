@@ -73,6 +73,14 @@ final class LibraryStore: ObservableObject {
         notebooks = readAllNotebooks()
     }
 
+    /// 供外部（如 NAS 恢复写盘后）强制从磁盘重载笔记本列表。
+    func reloadFromDisk() {
+        refresh()
+    }
+
+    /// 资料库根目录（供整库备份/恢复使用）。
+    var storageRoot: URL { root }
+
     // MARK: - 增删改
 
     @discardableResult

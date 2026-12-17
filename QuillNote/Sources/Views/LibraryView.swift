@@ -27,11 +27,20 @@ struct LibraryView: View {
                 switch route {
                 case .trash:
                     TrashView()
+                case .backup:
+                    BackupView()
                 }
             }
             .navigationTitle(String(localized: "我的笔记"))
             .toolbar {
                 ToolbarItemGroup(placement: .navigationBarTrailing) {
+                    Button {
+                        path.append(LibraryRoute.backup)
+                    } label: {
+                        Image(systemName: "externaldrive")
+                    }
+                    .accessibilityLabel(String(localized: "备份与恢复"))
+
                     Button {
                         path.append(LibraryRoute.trash)
                     } label: {

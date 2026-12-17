@@ -3,6 +3,7 @@ import SwiftUI
 /// 回收站路由，用于 NavigationStack 的 navigationDestination，避免与笔记本 UUID 冲突。
 enum LibraryRoute: Hashable {
     case trash
+    case backup
 }
 
 /// 回收站：列出软删除的笔记本，支持恢复、彻底删除、清空。

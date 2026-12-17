@@ -1,0 +1,204 @@
+import SwiftUI
+
+/// NAS 备份与恢复页：配置 WebDAV（HTTPS + Basic 认证 + 自签证书开关），
+/// 测试连接、立即备份、列出云端备份、选择恢复。密码存 Keychain，不落明文。
+struct BackupView: View {
+    @EnvironmentObject var library: LibraryStore
+
+    @AppStorage("nas.serverURL") private var serverURL = ""
+    @AppStorage("nas.username") private var username = ""
+    @AppStorage("nas.allowSelfSigned") private var allowSelfSigned = false
+
+    @State private var password = ""
+    @State private var remoteFiles: [WebDAVClient.RemoteFile] = []
+    @State private var busy = false
+    @State private var busyText = ""
+    @State private var message: String?
+    @State private var confirmingRestore: WebDAVClient.RemoteFile?
+    @State private var didLoadPassword = false
+
+    private let keychainService = "QuillNote.NASBackup"
+
+    var body: some View {
+        Form {
+            Section(String(localized: "服务器设置")) {
+                LabeledContent(String(localized: "地址")) {
+                    TextField("https://nas.example.com/quillnote/backups/", text: $serverURL)
+                        .textContentType(.URL)
+                        .keyboardType(.URL)
+                        .autocapitalization(.none)
+                        .disableAutocorrection(true)
+                        .multilineTextAlignment(.trailing)
+                        .font(.subheadline)
+                }
+                LabeledContent(String(localized: "用户名")) {
+                    TextField(String(localized: "用户名"), text: $username)
+                        .textContentType(.username)
+                        .autocapitalization(.none)
+                        .disableAutocorrection(true)
+                        .multilineTextAlignment(.trailing)
+                        .font(.subheadline)
+                }
+                LabeledContent(String(localized: "密码")) {
+                    SecureField(String(localized: "密码"), text: $password)
+                        .textContentType(.password)
+                        .multilineTextAlignment(.trailing)
+                        .font(.subheadline)
+                }
+                Toggle(String(localized: "信任自签 HTTPS 证书"), isOn: $allowSelfSigned)
+            }
+
+            Section {
+                Button {
+                    run(String(localized: "正在连接…")) { client in
+                        try await client.testConnection()
+                        self.message = String(localized: "连接成功")
+                    }
+                } label: {
+                    Label(String(localized: "测试连接"), systemImage: "network")
+                }
+            } header: {
+                Text(String(localized: "连接"))
+            } footer: {
+                Text(String(localized: "仅支持 HTTPS WebDAV（群晖、威联通等 NAS）。使用自签证书请开启上方开关。"))
+            }
+
+            Section(String(localized: "备份")) {
+                Button {
+                    let root = library.storageRoot
+                    run(String(localized: "正在备份…")) { client in
+                        let name = try await BackupService.backup(client: client, root: root)
+                        self.message = String(format: String(localized: "已备份：%@"), name)
+                    }
+                } label: {
+                    Label(String(localized: "立即备份到 NAS"), systemImage: "externaldrive.badge.icloud")
+                }
+                Button {
+                    run(String(localized: "正在获取备份列表…")) { client in
+                        self.remoteFiles = try await BackupService.remoteBackups(client: client)
+                        if self.remoteFiles.isEmpty {
+                            self.message = String(localized: "NAS 上还没有备份")
+                        }
+                    }
+                } label: {
+                    Label(String(localized: "列出 NAS 上的备份"), systemImage: "list.bullet")
+                }
+            }
+
+            if !remoteFiles.isEmpty {
+                Section(String(localized: "云端备份")) {
+                    ForEach(remoteFiles, id: \.name) { file in
+                        Button {
+                            confirmingRestore = file
+                        } label: {
+                            HStack {
+                                Label(file.name, systemImage: "arrow.counterclockwise")
+                                Spacer()
+                                Text(formatSize(file.size))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle(String(localized: "备份与恢复"))
+        .navigationBarTitleDisplayMode(.inline)
+        .overlay {
+            if busy {
+                ZStack {
+                    Color.black.opacity(0.25).ignoresSafeArea()
+                    VStack(spacing: 14) {
+                        ProgressView()
+                        Text(busyText).font(.subheadline)
+                    }
+                    .padding(24)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+                }
+            }
+        }
+        .alert(String(localized: "提示"), isPresented: .init(
+            get: { message != nil },
+            set: { if !$0 { message = nil } }
+        )) {
+            Button(String(localized: "好"), role: .cancel) { message = nil }
+        } message: {
+            Text(message ?? "")
+        }
+        .alert(String(localized: "从 NAS 恢复"), isPresented: .init(
+            get: { confirmingRestore != nil },
+            set: { if !$0 { confirmingRestore = nil } }
+        )) {
+            Button(String(localized: "取消"), role: .cancel) { confirmingRestore = nil }
+            Button(String(localized: "恢复"), role: .destructive) {
+                if let file = confirmingRestore { restoreAndReport(file) }
+                confirmingRestore = nil
+            }
+        } message: {
+            Text(String(localized: "恢复会把备份中的笔记本加入书架：本地没有的会新增，备份更新的会覆盖，本地更新的会保留。继续？"))
+        }
+        .onAppear { loadPassword() }
+        .disabled(busy)
+    }
+
+    /// 构造客户端并运行异步任务，统一处理忙碌态与错误提示。
+    private func run(_ text: String, _ work: @escaping (WebDAVClient) async throws -> Void) {
+        savePassword()
+        guard let client = try? makeClient() else {
+            message = String(localized: "请填写有效的 https 服务器地址")
+            return
+        }
+        busy = true
+        busyText = text
+        Task {
+            defer { busy = false }
+            do { try await work(client) }
+            catch { message = error.localizedDescription }
+        }
+    }
+
+    private func restoreAndReport(_ file: WebDAVClient.RemoteFile) {
+        savePassword()
+        guard let client = try? makeClient() else {
+            message = String(localized: "请填写有效的 https 服务器地址")
+            return
+        }
+        let root = library.storageRoot
+        busy = true
+        busyText = String(localized: "正在恢复…")
+        Task {
+            defer { busy = false }
+            do {
+                let summary = try await BackupService.restore(client: client, file: file, root: root)
+                await MainActor.run { self.library.reloadFromDisk() }
+                let detail = summary.message
+                self.message = String(format: String(localized: "恢复完成：%@"), detail)
+            } catch {
+                self.message = error.localizedDescription
+            }
+        }
+    }
+
+    private func makeClient() throws -> WebDAVClient {
+        let settings = NASBackupSettings(serverURL: serverURL, username: username,
+                                         allowSelfSigned: allowSelfSigned)
+        return try settings.client(password: password)
+    }
+
+    private func loadPassword() {
+        guard !didLoadPassword else { return }
+        didLoadPassword = true
+        password = KeychainStore.string(service: keychainService, account: username)
+    }
+
+    private func savePassword() {
+        KeychainStore.set(password, service: keychainService, account: username)
+    }
+
+    private func formatSize(_ bytes: Int64) -> String {
+        if bytes < 1024 { return "\(bytes) B" }
+        if bytes < 1024 * 1024 { return String(format: "%.0f KB", Double(bytes) / 1024) }
+        return String(format: "%.1f MB", Double(bytes) / (1024 * 1024))
+    }
+}
