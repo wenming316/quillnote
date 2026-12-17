@@ -17,6 +17,8 @@ struct BackupView: View {
     @State private var confirmingRestore: WebDAVClient.RemoteFile?
     @State private var confirmingIncrementalRestore = false
     @State private var didLoadPassword = false
+    @State private var localSnapshots: [String] = []
+    @State private var confirmingRollback: String?
 
     private let keychainService = "QuillNote.NASBackup"
 
@@ -26,6 +28,7 @@ struct BackupView: View {
             connectionSection
             backupSection
             if !remoteFiles.isEmpty { remoteSection }
+            if !localSnapshots.isEmpty { rollbackSection }
         }
         .navigationTitle(String(localized: "备份与恢复"))
         .navigationBarTitleDisplayMode(.inline)
@@ -54,9 +57,21 @@ struct BackupView: View {
             Button(String(localized: "取消"), role: .cancel) {}
             Button(String(localized: "恢复"), role: .destructive) { incrementalRestoreAndReport() }
         } message: {
-            Text(String(localized: "仅恢复本地没有或云端较新的笔记本，不覆盖本地更新的内容。继续？"))
+            Text(String(localized: "仅恢复本地没有或云端较新的笔记本，不覆盖本地更新的内容。恢复前会自动做本地快照。继续？"))
         }
-        .onAppear { loadPassword() }
+        .alert(String(localized: "回滚到本地快照"), isPresented: .init(
+            get: { confirmingRollback != nil },
+            set: { if !$0 { confirmingRollback = nil } }
+        )) {
+            Button(String(localized: "取消"), role: .cancel) { confirmingRollback = nil }
+            Button(String(localized: "回滚"), role: .destructive) {
+                if let name = confirmingRollback { rollbackAndReport(name) }
+                confirmingRollback = nil
+            }
+        } message: {
+            Text(String(localized: "将用恢复前的本地快照替换当前书架，当前内容会先被隔离保存。继续？"))
+        }
+        .onAppear { loadPassword(); reloadSnapshots() }
         .disabled(busy)
     }
 
@@ -164,6 +179,23 @@ struct BackupView: View {
     }
 
     @ViewBuilder
+    private var rollbackSection: some View {
+        Section(String(localized: "恢复前本地快照")) {
+            ForEach(localSnapshots, id: \.self) { name in
+                Button {
+                    confirmingRollback = name
+                } label: {
+                    Label(name, systemImage: "clock.arrow.circlepath")
+                }
+            }
+        } header: {
+            Text(String(localized: "恢复前本地快照"))
+        } footer: {
+            Text(String(localized: "每次恢复前会自动保存一份当前书架。若恢复后笔记异常，可点上方快照回滚。"))
+        }
+    }
+
+    @ViewBuilder
     private var busyOverlay: some View {
         if busy {
             ZStack {
@@ -209,8 +241,12 @@ struct BackupView: View {
         Task {
             defer { busy = false }
             do {
+                _ = BackupService.snapshotBeforeRestore(root: root)
                 try await BackupService.restoreOne(file: file, client: client, root: root)
-                await MainActor.run { self.library.reloadFromDisk() }
+                await MainActor.run {
+                    self.library.reloadFromDisk()
+                    self.reloadSnapshots()
+                }
                 self.message = String(localized: "已恢复所选笔记本")
             } catch {
                 self.message = error.localizedDescription
@@ -232,8 +268,36 @@ struct BackupView: View {
             defer { busy = false }
             do {
                 let summary = try await BackupService.incrementalRestore(client: client, root: root)
-                await MainActor.run { self.library.reloadFromDisk() }
+                await MainActor.run {
+                    self.library.reloadFromDisk()
+                    self.reloadSnapshots()
+                }
                 self.message = String(format: String(localized: "恢复完成：%@"), summary.restoreMessage)
+            } catch {
+                self.message = error.localizedDescription
+            }
+        }
+    }
+
+    /// 重新读取本地快照列表。
+    private func reloadSnapshots() {
+        localSnapshots = BackupService.localSnapshots(root: library.storageRoot)
+    }
+
+    /// 回滚到某个恢复前快照。
+    private func rollbackAndReport(_ name: String) {
+        let root = library.storageRoot
+        busy = true
+        busyText = String(localized: "正在回滚…")
+        Task {
+            defer { busy = false }
+            do {
+                try BackupService.rollbackToSnapshot(name: name, root: root)
+                await MainActor.run {
+                    self.library.reloadFromDisk()
+                    self.reloadSnapshots()
+                }
+                self.message = String(localized: "已回滚到恢复前快照")
             } catch {
                 self.message = error.localizedDescription
             }

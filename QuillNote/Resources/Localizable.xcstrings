@@ -106,7 +106,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "仅恢复本地没有或云端较新的笔记本，不覆盖本地更新的内容。继续？"
+            "value": "仅恢复本地没有或云端较新的笔记本，不覆盖本地更新的内容。恢复前会自动做本地快照。继续？"
           }
         }
       }
@@ -1383,6 +1383,116 @@
           "stringUnit": {
             "state": "translated",
             "value": "首个错误：%@"
+          }
+        }
+      }
+    },
+    "笔记本缺少主文件，已跳过备份": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "笔记本缺少主文件，已跳过备份"
+          }
+        }
+      }
+    },
+    "无法读取笔记本目录": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取笔记本目录"
+          }
+        }
+      }
+    },
+    "备份内容不完整（缺少主文件）": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "备份内容不完整（缺少主文件）"
+          }
+        }
+      }
+    },
+    "恢复前本地快照": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复前本地快照"
+          }
+        }
+      }
+    },
+    "每次恢复前会自动保存一份当前书架。若恢复后笔记异常，可点上方快照回滚。": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每次恢复前会自动保存一份当前书架。若恢复后笔记异常，可点上方快照回滚。"
+          }
+        }
+      }
+    },
+    "回滚到本地快照": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回滚到本地快照"
+          }
+        }
+      }
+    },
+    "将用恢复前的本地快照替换当前书架，当前内容会先被隔离保存。继续？": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将用恢复前的本地快照替换当前书架，当前内容会先被隔离保存。继续？"
+          }
+        }
+      }
+    },
+    "回滚": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回滚"
+          }
+        }
+      }
+    },
+    "正在回滚…": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在回滚…"
+          }
+        }
+      }
+    },
+    "已回滚到恢复前快照": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已回滚到恢复前快照"
           }
         }
       }

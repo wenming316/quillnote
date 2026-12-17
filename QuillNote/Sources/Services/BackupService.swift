@@ -121,17 +121,25 @@ enum BackupService {
         let dir = root.appendingPathComponent("notebooks/\(id.uuidString)", isDirectory: true)
         guard fm.fileExists(atPath: dir.path) else { throw BackupError.emptyLibrary }
 
+        // 用 subpaths(atPath:) 直接取相对路径，规避 enumerator 在 /var 与 /private/var
+        // 标准化不一致时得到绝对路径、解包被跳过而产生「空包」的问题。
         var entries: [(path: String, data: Data)] = []
-        let enumerator = fm.enumerator(at: dir, includingPropertiesForKeys: [.isRegularFileKey],
-                                       options: [.skipsHiddenFiles])
-        while let item = enumerator?.nextObject() as? URL {
-            let isFile = (try? item.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) ?? false
-            guard isFile else { continue }
-            let relative = item.path.replacingOccurrences(of: dir.path + "/", with: "")
-            guard let data = try? Data(contentsOf: item) else { continue }
+        guard let subpaths = fm.subpaths(atPath: dir.path) else {
+            throw BackupError.packFailed(String(localized: "无法读取笔记本目录"))
+        }
+        for relative in subpaths {
+            // 跳过隐藏文件/目录（如 .DS_Store、隔离区、快照）。
+            if relative.components(separatedBy: "/").contains(where: { $0.hasPrefix(".") }) { continue }
+            let full = dir.appendingPathComponent(relative)
+            var isDir: ObjCBool = false
+            guard fm.fileExists(atPath: full.path, isDirectory: &isDir), !isDir.boolValue else { continue }
+            guard let data = try? Data(contentsOf: full) else { continue }
             entries.append((relative, data))
         }
-        guard !entries.isEmpty else { throw BackupError.packFailed(String(localized: "笔记本目录为空")) }
+        // 关键：必须包含主文件，否则拒绝生成空包（空包一旦上云，恢复会清空本地）。
+        guard entries.contains(where: { $0.path == "notebook.json" }) else {
+            throw BackupError.packFailed(String(localized: "笔记本缺少主文件，已跳过备份"))
+        }
 
         var out = Data()
         out.append(contentsOf: Array(magic.utf8))
@@ -158,6 +166,12 @@ enum BackupService {
             let target = dir.appendingPathComponent(entry.path)
             try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
             try entry.data.write(to: target, options: .atomic)
+        }
+        // 解包后必须验证主文件存在且可解码，空包/坏包直接拒绝，绝不进入替换阶段。
+        let manifest = dir.appendingPathComponent("notebook.json")
+        guard let md = try? Data(contentsOf: manifest),
+              let _ = try? JSONDecoder().decode(Notebook.self, from: md) else {
+            throw BackupError.unpackFailed(String(localized: "备份内容不完整（缺少主文件）"))
         }
     }
 
@@ -218,6 +232,67 @@ enum BackupService {
         return s
     }
 
+    // MARK: - 恢复前本地快照与回滚（防误删双保险）
+
+    /// 恢复开始前，把整个 notebooks 目录复制一份到本地隐藏快照，供一键回滚。
+    /// 返回快照目录名；失败返回 nil（不阻断恢复，但会少一层保护）。
+    @discardableResult
+    static func snapshotBeforeRestore(root: URL) -> String? {
+        let fm = FileManager.default
+        let notebooks = root.appendingPathComponent("notebooks", isDirectory: true)
+        guard fm.fileExists(atPath: notebooks.path) else { return nil }
+        let name = "restore-snapshot-\(ms(Date()))"
+        let snap = root.appendingPathComponent(".qn-\(name)", isDirectory: true)
+        try? fm.removeItem(at: snap)
+        do {
+            try fm.copyItem(at: notebooks, to: snap)
+            // 只保留最近 3 份，避免占用过多空间。
+            let all = (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey])) ?? []
+            let snaps = all.filter { $0.lastPathComponent.hasPrefix(".qn-restore-snapshot-") }
+                .sorted { $0.lastPathComponent > $1.lastPathComponent }
+            if snaps.count > 3 {
+                for old in snaps.dropFirst(3) { try? fm.removeItem(at: old) }
+            }
+            return name
+        } catch {
+            return nil
+        }
+    }
+
+    /// 列出本地可回滚的快照名（倒序，最新在前）。
+    static func localSnapshots(root: URL) -> [String] {
+        let fm = FileManager.default
+        let all = (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey])) ?? []
+        return all.filter { $0.lastPathComponent.hasPrefix(".qn-restore-snapshot-") }
+            .map { String($0.lastPathComponent.dropFirst(".qn-".count)) }
+            .sorted { $0 > $1 }
+    }
+
+    /// 把某个本地快照回滚为当前书架（安全替换：先隔离现状，失败可退回）。
+    static func rollbackToSnapshot(name: String, root: URL) throws {
+        let fm = FileManager.default
+        let snap = root.appendingPathComponent(".qn-\(name)", isDirectory: true)
+        guard fm.fileExists(atPath: snap.path) else { throw BackupError.badBackup }
+        let notebooks = root.appendingPathComponent("notebooks", isDirectory: true)
+        let work = root.appendingPathComponent(".qn-restore-work", isDirectory: true)
+        try fm.createDirectory(at: work, withIntermediateDirectories: true)
+        let stamp = ms(Date())
+        let isolated = work.appendingPathComponent("before-rollback-\(stamp)", isDirectory: true)
+
+        var movedCurrent = false
+        if fm.fileExists(atPath: notebooks.path) {
+            try fm.moveItem(at: notebooks, to: isolated)
+            movedCurrent = true
+        }
+        do {
+            try fm.copyItem(at: snap, to: notebooks)
+        } catch {
+            if movedCurrent { try? fm.moveItem(at: isolated, to: notebooks) }
+            throw BackupError.restoreFailed(error.localizedDescription)
+        }
+        if movedCurrent { try? fm.removeItem(at: isolated) }
+    }
+
     // MARK: - 增量恢复
 
     /// 列出云端备份（过滤本格式，按文件名倒序）。
@@ -230,6 +305,8 @@ enum BackupService {
 
     /// 增量恢复：对每个 id 只取云端最新版本，且与本地比较——本地没有或云端更新才恢复。
     static func incrementalRestore(client: WebDAVClient, root: URL) async throws -> Summary {
+        // 恢复前先本地整库快照，任何异常都能一键回滚。
+        _ = snapshotBeforeRestore(root: root)
         try await client.ensureDirectory()
         let remote = try await client.listFiles()
 
@@ -271,18 +348,54 @@ enum BackupService {
     }
 
     /// 恢复指定的单个备份文件（列表点某本时用）。
+    /// 安全替换：先在临时区解包并校验，成功后再把旧目录隔离、新目录就位；
+    /// 任何一步失败都把旧目录原样放回，绝不出现「删了本地又没写进去」的空窗。
     @discardableResult
     static func restoreOne(id: UUID, file: WebDAVClient.RemoteFile, client: WebDAVClient, root: URL) async throws -> Bool {
         let data = try await client.download(file.name)
         let fm = FileManager.default
+
+        // 1) 下载 + 解包 + 校验，全在临时区完成；失败时本地笔记本目录纹丝不动。
         let tmp = fm.temporaryDirectory.appendingPathComponent("qnrestore-\(UUID().uuidString)", isDirectory: true)
-        try fm.createDirectory(at: tmp, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: tmp) }
+        try fm.createDirectory(at: tmp, withIntermediateDirectories: true)
         try unpackNotebook(data, to: tmp)
 
-        let dst = root.appendingPathComponent("notebooks/\(id.uuidString)", isDirectory: true)
-        if fm.fileExists(atPath: dst.path) { try fm.removeItem(at: dst) }
-        try fm.moveItem(at: tmp, to: dst)
+        // 2) 校验备份里的 id 与目标 id 一致，防止放错目录。
+        let md = try Data(contentsOf: tmp.appendingPathComponent("notebook.json"))
+        let restored = try JSONDecoder().decode(Notebook.self, from: md)
+        guard restored.id == id else { throw BackupError.badBackup }
+
+        // 3) 隔离区（在 notebooks 之外，不会被书架扫描误当作笔记本）。
+        let work = root.appendingPathComponent(".qn-restore-work", isDirectory: true)
+        try fm.createDirectory(at: work, withIntermediateDirectories: true)
+        let stamp = ms(Date())
+        let incoming = work.appendingPathComponent("incoming-\(id.uuidString)-\(stamp)", isDirectory: true)
+        let isolated = work.appendingPathComponent("isolated-\(id.uuidString)-\(stamp)", isDirectory: true)
+        defer { try? fm.removeItem(at: incoming); try? fm.removeItem(at: isolated) }
+
+        // 把校验通过的内容放进隔离区的 incoming。
+        try fm.moveItem(at: tmp, to: incoming)
+
+        let notebooks = root.appendingPathComponent("notebooks", isDirectory: true)
+        try fm.createDirectory(at: notebooks, withIntermediateDirectories: true)
+        let dst = notebooks.appendingPathComponent(id.uuidString, isDirectory: true)
+
+        // 4) 旧目录先隔离（移动，不删除）。
+        var movedOld = false
+        if fm.fileExists(atPath: dst.path) {
+            try fm.moveItem(at: dst, to: isolated)
+            movedOld = true
+        }
+        // 5) 新目录就位；若失败，把旧目录原样放回。
+        do {
+            try fm.moveItem(at: incoming, to: dst)
+        } catch {
+            if movedOld { try? fm.moveItem(at: isolated, to: dst) }
+            throw BackupError.restoreFailed(error.localizedDescription)
+        }
+        // 6) 成功后再删除隔离的旧目录。
+        if movedOld { try? fm.removeItem(at: isolated) }
         return true
     }
 
