@@ -8,14 +8,10 @@ struct EditorView: View {
 
     @State private var notebook: Notebook?
     @State private var currentPageIndex: Int = 0
-    @State private var drawing: PKDrawing = PKDrawing()
     @State private var config = PenConfig()
     @State private var showPageList = false
     @State private var showTemplatePicker = false
-
-    // 撤销/重做：轻量快照栈（PKDrawing 值类型，复制安全）。
-    @State private var undoStack: [PKDrawing] = []
-    @State private var redoStack: [PKDrawing] = []
+    @StateObject private var bridge = CanvasBridge()
 
     private var inkStore: InkStore {
         InkStore(directory: self.library.directory(for: self.notebookID))
@@ -38,16 +34,12 @@ struct EditorView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .navigationBarTrailing) {
-                Button {
-                    self.showTemplatePicker = true
-                } label: {
+                Button { self.showTemplatePicker = true } label: {
                     Image(systemName: "grid")
                 }
                 .accessibilityLabel(String(localized: "纸型"))
 
-                Button {
-                    self.showPageList = true
-                } label: {
+                Button { self.showPageList = true } label: {
                     Image(systemName: "rectangle.stack")
                 }
                 .accessibilityLabel(String(localized: "页面"))
@@ -65,7 +57,6 @@ struct EditorView: View {
             }
         }
         .onAppear { self.load() }
-        .onDisappear { self.flushSave() }
     }
 
     @ViewBuilder
@@ -73,22 +64,30 @@ struct EditorView: View {
         VStack(spacing: 0) {
             ZStack(alignment: .topLeading) {
                 PaperBackground(template: nb.pageTemplate)
-                InkCanvasView(drawing: self.$drawing, config: self.config) { newDrawing in
-                    self.pushUndo(before: self.drawing)
-                    self.redoStack.removeAll()
-                    self.inkStore.save(newDrawing, pageID: page.id)
-                }
+                InkCanvasView(
+                    pageID: page.id,
+                    config: self.config,
+                    bridge: self.bridge,
+                    onSave: { drawing, pageID in
+                        self.inkStore.save(drawing, pageID: pageID)
+                    },
+                    load: { pageID in
+                        self.inkStore.load(pageID: pageID)
+                    }
+                )
+                // 换页强制销毁重建，确保加载的是新页笔迹、旧页在 dismantle 时落盘。
+                .id(page.id)
             }
             .clipped()
 
             Divider()
             InkToolbar(
                 config: self.$config,
-                canUndo: !self.undoStack.isEmpty,
-                canRedo: !self.redoStack.isEmpty,
-                onUndo: { self.undo() },
-                onRedo: { self.redo() },
-                onClear: { self.clearPage() }
+                canUndo: self.bridge.canUndo,
+                canRedo: self.bridge.canRedo,
+                onUndo: { self.bridge.undo() },
+                onRedo: { self.bridge.redo() },
+                onClear: { self.bridge.clear() }
             )
         }
         .safeAreaInset(edge: .bottom) {
@@ -98,9 +97,7 @@ struct EditorView: View {
 
     private func pageNavigationBar(pageCount: Int) -> some View {
         HStack(spacing: 16) {
-            Button {
-                self.goPage(self.currentPageIndex - 1)
-            } label: {
+            Button { self.goPage(self.currentPageIndex - 1) } label: {
                 Image(systemName: "chevron.left")
             }
             .disabled(self.currentPageIndex <= 0)
@@ -109,18 +106,15 @@ struct EditorView: View {
                 .font(.subheadline.monospacedDigit())
                 .foregroundStyle(.secondary)
 
-            Button {
-                self.goPage(self.currentPageIndex + 1)
-            } label: {
+            Button { self.goPage(self.currentPageIndex + 1) } label: {
                 Image(systemName: "chevron.right")
             }
             .disabled(self.currentPageIndex >= pageCount - 1)
 
             Spacer()
+            Text(AppVersion.display).font(.caption2).foregroundStyle(.tertiary)
 
-            Button {
-                self.addPage()
-            } label: {
+            Button { self.addPage() } label: {
                 Label(String(localized: "加页"), systemImage: "plus")
             }
             .buttonStyle(.bordered)
@@ -136,29 +130,12 @@ struct EditorView: View {
         guard let nb = self.library.notebook(with: self.notebookID) else { return }
         self.notebook = nb
         self.currentPageIndex = min(self.currentPageIndex, max(nb.pages.count - 1, 0))
-        self.loadPage()
-    }
-
-    private func loadPage() {
-        guard let page = self.currentPage else {
-            self.drawing = PKDrawing()
-            return
-        }
-        self.drawing = self.inkStore.load(pageID: page.id)
-        self.undoStack.removeAll()
-        self.redoStack.removeAll()
     }
 
     private func goPage(_ index: Int) {
         guard let nb = self.notebook, index >= 0, index < nb.pages.count, index != self.currentPageIndex else { return }
-        self.flushSave()
+        // 旧页画布会因 .id 变化触发 dismantleUIView 自动保存，这里只切索引。
         self.currentPageIndex = index
-        self.loadPage()
-    }
-
-    private func flushSave() {
-        guard let page = self.currentPage else { return }
-        self.inkStore.save(self.drawing, pageID: page.id)
     }
 
     private func addPage() {
@@ -168,7 +145,6 @@ struct EditorView: View {
         self.library.update(nb)
         self.notebook = nb
         self.currentPageIndex += 1
-        self.loadPage()
     }
 
     private func changeTemplate(_ raw: String) {
@@ -177,35 +153,6 @@ struct EditorView: View {
         self.library.update(nb)
         self.notebook = nb
         self.showTemplatePicker = false
-    }
-
-    // MARK: - 撤销/重做/清空
-
-    private func pushUndo(before old: PKDrawing) {
-        self.undoStack.append(old)
-        if self.undoStack.count > 30 { self.undoStack.removeFirst() }
-    }
-
-    private func undo() {
-        guard let previous = self.undoStack.popLast(), let page = self.currentPage else { return }
-        self.redoStack.append(self.drawing)
-        self.drawing = previous
-        self.inkStore.save(previous, pageID: page.id)
-    }
-
-    private func redo() {
-        guard let next = self.redoStack.popLast(), let page = self.currentPage else { return }
-        self.undoStack.append(self.drawing)
-        self.drawing = next
-        self.inkStore.save(next, pageID: page.id)
-    }
-
-    private func clearPage() {
-        guard let page = self.currentPage else { return }
-        self.pushUndo(before: self.drawing)
-        self.redoStack.removeAll()
-        self.drawing = PKDrawing()
-        self.inkStore.save(self.drawing, pageID: page.id)
     }
 }
 
@@ -265,7 +212,7 @@ private struct PageListView: View {
     }
 }
 
-/// 纸型模板选项（Identifiable）。
+/// 纸型模板选项。
 private struct TemplateOption: Identifiable {
     let raw: String
     let name: String
@@ -290,20 +237,18 @@ private struct TemplatePickerView: View {
     var body: some View {
         NavigationStack {
             List(self.templates) { item in
-                let raw = item.raw
-                let name = item.name
                 Button {
-                    self.onPick(raw)
+                    self.onPick(item.raw)
                     self.dismiss()
                 } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(name).foregroundStyle(.primary)
-                            PaperTemplatePreview(template: raw)
+                            Text(item.name).foregroundStyle(.primary)
+                            PaperTemplatePreview(template: item.raw)
                                 .frame(width: 60, height: 40)
                                 .border(Color.gray.opacity(0.3))
                         }
-                        if self.template == raw {
+                        if self.template == item.raw {
                             Spacer()
                             Image(systemName: "checkmark").foregroundStyle(.tint)
                         }

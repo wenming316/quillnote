@@ -1,59 +1,69 @@
 import SwiftUI
 import PencilKit
 
-/// PencilKit 画布的 SwiftUI 包装。
-/// - drawing: 当前页笔迹，外部传入与回写
-/// - config: 画笔配置（种类/颜色/粗细），变化时重建工具
-/// - onDrawingChanged: 笔迹变化回调，触发自动保存
+/// PencilKit 画布的 SwiftUI 包装（防丢失版）。
+/// 关键：coordinator 自己持有 save 闭包（创建时快照，稳定），
+/// 并在 dismantleUIView（退出/换页销毁）时强制落盘，杜绝笔迹丢失。
 struct InkCanvasView: UIViewRepresentable {
-    @Binding var drawing: PKDrawing
+    let pageID: UUID
     let config: PenConfig
-    var onDrawingChanged: ((PKDrawing) -> Void)? = nil
+    let bridge: CanvasBridge
+    /// 笔迹变化时回调（保存），由父视图传入；coordinator 持有稳定快照。
+    let onSave: (PKDrawing, UUID) -> Void
+    /// 加载当前页笔迹。
+    let load: (UUID) -> PKDrawing
 
     func makeUIView(context: Context) -> PKCanvasView {
         let canvas = PKCanvasView()
-        canvas.drawing = drawing
-        // .anyInput：手指与 Pencil 都能书写（iOS14+ 稳定）。
+        // 从磁盘加载本页笔迹——以 pageID 为准，不依赖外部 @State。
+        canvas.drawing = self.load(self.pageID)
         canvas.drawingPolicy = .anyInput
         canvas.backgroundColor = .clear
         canvas.isOpaque = false
-        canvas.tool = config.makeTool()
+        canvas.tool = self.config.makeTool()
         canvas.delegate = context.coordinator
         canvas.alwaysBounceVertical = false
         canvas.bouncesZoom = false
-        context.coordinator.lastConfig = config
+        context.coordinator.lastConfig = self.config
+        self.bridge.attach(canvas)
         return canvas
     }
 
     func updateUIView(_ canvas: PKCanvasView, context: Context) {
-        // 配置变化（换笔/换色/换粗细）才重建工具，避免书写中被打断。
-        if context.coordinator.lastConfig != config {
-            canvas.tool = config.makeTool()
-            context.coordinator.lastConfig = config
+        // 仅在工具配置变化时换笔；绝不在这里回写 drawing（避免覆盖用户笔迹）。
+        if context.coordinator.lastConfig != self.config {
+            canvas.tool = self.config.makeTool()
+            context.coordinator.lastConfig = self.config
         }
-        // 换页时外部 drawing 变化：数据不同才同步（书写过程中的回写数据相同，不会重置）。
-        if canvas.drawing.dataRepresentation() != drawing.dataRepresentation() {
-            canvas.drawing = drawing
-        }
+    }
+
+    /// 视图销毁（退出编辑器 / 换页）时强制保存最终笔迹 —— 防丢失核心。
+    static func dismantleUIView(_ canvas: PKCanvasView, coordinator: Coordinator) {
+        coordinator.save(canvas.drawing)
+        coordinator.bridge.detach()
     }
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(self)
+        Coordinator(pageID: self.pageID, bridge: self.bridge,
+                    save: { drawing in self.onSave(drawing, self.pageID) })
     }
 
     final class Coordinator: NSObject, PKCanvasViewDelegate {
-        var parent: InkCanvasView
+        let pageID: UUID
+        let bridge: CanvasBridge
+        let save: (PKDrawing) -> Void
         var lastConfig: PenConfig?
 
-        init(_ parent: InkCanvasView) {
-            self.parent = parent
-            self.lastConfig = parent.config
+        init(pageID: UUID, bridge: CanvasBridge, save: @escaping (PKDrawing) -> Void) {
+            self.pageID = pageID
+            self.bridge = bridge
+            self.save = save
         }
 
+        /// 每次笔画变化立即保存（双重保险，配合 dismantleUIView）。
         func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
-            let newDrawing = canvasView.drawing
-            parent.drawing = newDrawing
-            parent.onDrawingChanged?(newDrawing)
+            self.save(canvasView.drawing)
+            self.bridge.refresh()
         }
     }
 }

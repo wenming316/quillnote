@@ -2,65 +2,118 @@ import Foundation
 import UIKit
 import PencilKit
 
-/// 画笔配置：工具种类 + 颜色 + 粗细。Equatable 便于视图判断是否需要重建工具。
+/// 画笔配置：工具种类 + 笔锋 + 压感 + 颜色 + 粗细。
+/// 全部映射到 iOS16 稳定的 PencilKit API。
 struct PenConfig: Equatable {
+    // 笔类别
     enum Kind: String, CaseIterable, Identifiable {
         case pencil   // 铅笔
-        case pen      // 钢笔（原生压感笔锋）
+        case pen      // 钢笔
         case marker   // 软笔 / 荧光笔
         case eraser   // 橡皮
-        case lasso    // 套索（选择/移动笔迹）
 
         var id: String { rawValue }
-
         var displayName: String {
             switch self {
             case .pencil: return String(localized: "铅笔")
             case .pen:    return String(localized: "钢笔")
             case .marker: return String(localized: "软笔")
             case .eraser: return String(localized: "橡皮")
-            case .lasso:  return String(localized: "套索")
             }
         }
-
         var symbol: String {
             switch self {
             case .pencil: return "pencil"
             case .pen:    return "pen.nib"
             case .marker: return "highlighter"
             case .eraser: return "eraser"
-            case .lasso:  return "lasso"
+            }
+        }
+    }
+
+    /// 笔锋：影响笔画边缘形态与宽度。
+    enum Nib: String, CaseIterable, Identifiable {
+        case fine     // 尖锋
+        case medium   // 中锋
+        case broad    // 扁锋 / 毛笔感
+
+        var id: String { rawValue }
+        var displayName: String {
+            switch self {
+            case .fine:   return String(localized: "尖锋")
+            case .medium: return String(localized: "中锋")
+            case .broad:  return String(localized: "扁锋")
+            }
+        }
+        /// 宽度倍率：尖锋细、扁锋宽。
+        var widthFactor: CGFloat {
+            switch self {
+            case .fine:   return 0.6
+            case .medium: return 1.0
+            case .broad:  return 1.8
+            }
+        }
+    }
+
+    /// 压感：PencilKit 的 pen/pencil 原生响应 Apple Pencil 力度。
+    /// - on：用压感笔（笔迹随力度粗细变化）
+    /// - off：用接近等宽的 marker 模拟"无压感"效果
+    enum Pressure: String, CaseIterable, Identifiable {
+        case off, on
+
+        var id: String { rawValue }
+        var displayName: String {
+            switch self {
+            case .off: return String(localized: "关")
+            case .on:  return String(localized: "开")
             }
         }
     }
 
     var kind: Kind = .pen
+    var nib: Nib = .medium
+    var pressure: Pressure = .on
     /// 十六进制颜色，如 "#1C1C1E"。
     var colorHex: String = "#1C1C1E"
-    /// 笔宽（点）。橡皮/套索忽略。
-    var width: CGFloat = 3
+    /// 基础笔宽（点）。
+    var width: CGFloat = 4
 
     var uiColor: UIColor { UIColor(hex: colorHex) ?? .black }
 
-    /// 根据配置构造 PencilKit 工具——全部为 iOS16 稳定 API。
+    /// 根据配置构造 PencilKit 工具。
     func makeTool() -> PKTool {
+        if kind == .eraser {
+            return PKEraserTool(.vector)
+        }
+
+        // 基础宽度 = 用户档位 × 笔锋倍率
+        let baseWidth = max(1, width * nib.widthFactor)
+
+        // 压感关闭：用 marker 模拟等宽（marker 对力度响应弱，接近固定宽度）
+        if pressure == .off {
+            return PKInkingTool(.marker, color: uiColor.withAlphaComponent(0.9),
+                                width: max(baseWidth, 4))
+        }
+
+        // 压感开启：按笔类别选原生压感笔
+        let inkType: PKInkingTool.InkType
+        let color: UIColor
         switch kind {
         case .pencil:
-            return PKInkingTool(.pencil, color: uiColor, width: width)
-        case .pen:
-            return PKInkingTool(.pen, color: uiColor, width: width)
+            inkType = .pencil
+            color = uiColor
         case .marker:
-            // 荧光笔给一个最小可视宽度，半透明效果由 PencilKit 提供。
-            return PKInkingTool(.marker, color: uiColor.withAlphaComponent(0.55), width: max(width, 8))
-        case .eraser:
-            return PKEraserTool(.vector)
-        case .lasso:
-            return PKLassoTool()
+            inkType = .marker
+            color = uiColor.withAlphaComponent(0.55)
+        default: // .pen
+            inkType = .pen
+            color = uiColor
         }
+        return PKInkingTool(inkType, color: color, width: baseWidth)
     }
 }
 
-/// 调色板颜色项（Identifiable，供 ForEach 使用）。
+/// 调色板颜色项。
 struct InkColorOption: Identifiable, Equatable {
     let name: String
     let hex: String
@@ -80,7 +133,6 @@ enum InkPalette {
         InkColorOption(name: "灰", hex: "#8E8E93")
     ]
 
-    /// 预设笔宽档位：细 / 中 / 粗。
     static let widths: [CGFloat] = [2, 4, 8, 14]
 }
 

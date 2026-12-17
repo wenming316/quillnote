@@ -1,7 +1,7 @@
 import SwiftUI
 import PencilKit
 
-/// 手写工具栏：笔种类、颜色、粗细、撤销/重做、清屏。
+/// 手写工具栏：笔种类、笔锋、压感、颜色、粗细、撤销/重做、清屏。
 struct InkToolbar: View {
     @Binding var config: PenConfig
     let canUndo: Bool
@@ -11,89 +11,123 @@ struct InkToolbar: View {
     let onClear: () -> Void
 
     var body: some View {
-        VStack(spacing: 10) {
-            // 第一行：笔种类 + 操作
-            HStack(spacing: 14) {
-                ForEach(PenConfig.Kind.allCases) { kind in
-                    Button {
-                        config.kind = kind
-                    } label: {
-                        Image(systemName: kind.symbol)
-                            .font(.system(size: 18, weight: .medium))
-                            .frame(width: 38, height: 34)
-                            .background(config.kind == kind ? Color.accentColor.opacity(0.18) : Color.clear)
-                            .foregroundStyle(config.kind == kind ? Color.accentColor : Color.primary)
-                            .cornerRadius(8)
-                    }
-                    .accessibilityLabel(kind.displayName)
-                }
-
-                Spacer().frame(width: 2)
-
-                Button(action: onUndo) {
-                    Image(systemName: "arrow.uturn.backward")
-                        .font(.system(size: 18))
-                }
-                .disabled(!canUndo)
-                .accessibilityLabel(String(localized: "撤销"))
-
-                Button(action: onRedo) {
-                    Image(systemName: "arrow.uturn.forward")
-                        .font(.system(size: 18))
-                }
-                .disabled(!canRedo)
-                .accessibilityLabel(String(localized: "重做"))
-
-                Button(action: onClear) {
-                    Image(systemName: "trash")
-                        .font(.system(size: 18))
-                        .foregroundStyle(.red)
-                }
-                .accessibilityLabel(String(localized: "清空本页"))
-            }
-
-            // 第二行：颜色 + 粗细（仅书写类工具显示）
-            if config.kind != .eraser && config.kind != .lasso {
+        ScrollView(.horizontal, showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 10) {
+                // 第一行：笔种类 + 操作
                 HStack(spacing: 12) {
-                    ForEach(InkPalette.colors) { item in
+                    ForEach(PenConfig.Kind.allCases) { kind in
                         Button {
-                            config.colorHex = item.hex
+                            self.config.kind = kind
                         } label: {
-                            Circle()
-                                .fill(Color(uiColor: UIColor(hex: item.hex) ?? .black))
-                                .frame(width: 22, height: 22)
-                                .overlay(
-                                    Circle()
-                                        .stroke(config.colorHex == item.hex ? Color.primary : Color.clear, lineWidth: 2)
-                                        .padding(-3)
-                                )
+                            Image(systemName: kind.symbol)
+                                .font(.system(size: 18, weight: .medium))
+                                .frame(width: 38, height: 34)
+                                .background(self.config.kind == kind ? Color.accentColor.opacity(0.18) : Color.clear)
+                                .foregroundStyle(self.config.kind == kind ? Color.accentColor : Color.primary)
+                                .cornerRadius(8)
                         }
-                        .accessibilityLabel(item.name)
+                        .accessibilityLabel(kind.displayName)
                     }
 
-                    Divider().frame(height: 24)
+                    Divider().frame(height: 26)
 
-                    ForEach(InkPalette.widths, id: \.self) { width in
-                        Button {
-                            config.width = width
-                        } label: {
-                            Circle()
-                                .fill(Color.primary)
-                                .frame(width: width + 6, height: width + 6)
-                                .overlay(
-                                    Circle()
-                                        .stroke(config.width == width ? Color.accentColor : Color.clear, lineWidth: 2)
-                                        .padding(-2)
-                                )
+                    Button(action: self.onUndo) {
+                        Image(systemName: "arrow.uturn.backward").font(.system(size: 18))
+                    }
+                    .disabled(!self.canUndo)
+                    .accessibilityLabel(String(localized: "撤销"))
+
+                    Button(action: self.onRedo) {
+                        Image(systemName: "arrow.uturn.forward").font(.system(size: 18))
+                    }
+                    .disabled(!self.canRedo)
+                    .accessibilityLabel(String(localized: "重做"))
+
+                    Button(action: self.onClear) {
+                        Image(systemName: "trash").font(.system(size: 18)).foregroundStyle(.red)
+                    }
+                    .accessibilityLabel(String(localized: "清空本页"))
+                }
+
+                // 第二行：笔锋 + 压感（仅书写类工具）
+                if self.config.kind != .eraser {
+                    HStack(spacing: 12) {
+                        Text(String(localized: "笔锋")).font(.caption).foregroundStyle(.secondary)
+                        ForEach(PenConfig.Nib.allCases) { nib in
+                            Button {
+                                self.config.nib = nib
+                            } label: {
+                                Text(nib.displayName)
+                                    .font(.caption.weight(.medium))
+                                    .padding(.horizontal, 10).padding(.vertical, 5)
+                                    .background(self.config.nib == nib ? Color.accentColor.opacity(0.18) : Color.gray.opacity(0.1))
+                                    .foregroundStyle(self.config.nib == nib ? Color.accentColor : Color.primary)
+                                    .cornerRadius(12)
+                            }
                         }
-                        .frame(width: 28)
-                        .accessibilityLabel(String(localized: "粗细"))
+
+                        Divider().frame(height: 22)
+
+                        Text(String(localized: "压感")).font(.caption).foregroundStyle(.secondary)
+                        ForEach(PenConfig.Pressure.allCases) { p in
+                            Button {
+                                self.config.pressure = p
+                            } label: {
+                                Text(p.displayName)
+                                    .font(.caption.weight(.medium))
+                                    .padding(.horizontal, 10).padding(.vertical, 5)
+                                    .background(self.config.pressure == p ? Color.accentColor.opacity(0.18) : Color.gray.opacity(0.1))
+                                    .foregroundStyle(self.config.pressure == p ? Color.accentColor : Color.primary)
+                                    .cornerRadius(12)
+                            }
+                        }
+                    }
+                }
+
+                // 第三行：颜色 + 粗细（仅书写类工具）
+                if self.config.kind != .eraser {
+                    HStack(spacing: 12) {
+                        ForEach(InkPalette.colors) { item in
+                            Button {
+                                self.config.colorHex = item.hex
+                            } label: {
+                                Circle()
+                                    .fill(Color(uiColor: UIColor(hex: item.hex) ?? .black))
+                                    .frame(width: 22, height: 22)
+                                    .overlay(
+                                        Circle()
+                                            .stroke(self.config.colorHex == item.hex ? Color.primary : Color.clear, lineWidth: 2)
+                                            .padding(-3)
+                                    )
+                            }
+                            .accessibilityLabel(item.name)
+                        }
+
+                        Divider().frame(height: 24)
+
+                        ForEach(InkPalette.widths, id: \.self) { width in
+                            Button {
+                                self.config.width = width
+                            } label: {
+                                Circle()
+                                    .fill(Color.primary)
+                                    .frame(width: min(width + 6, 22), height: min(width + 6, 22))
+                                    .overlay(
+                                        Circle()
+                                            .stroke(self.config.width == width ? Color.accentColor : Color.clear, lineWidth: 2)
+                                            .padding(-2)
+                                    )
+                            }
+                            .frame(width: 28)
+                            .accessibilityLabel(String(localized: "粗细"))
+                        }
                     }
                 }
             }
+            .padding(.horizontal, 14)
         }
-        .padding(.vertical, 10)
-        .padding(.horizontal, 14)
+        .frame(height: 168)
+        .padding(.vertical, 8)
         .background(.regularMaterial)
     }
 }
