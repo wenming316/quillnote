@@ -86,73 +86,11 @@ struct TextEditorSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section(String(localized: "文字内容")) {
-                    TextEditor(text: $draft.text)
-                        .frame(minHeight: 90)
-                }
-
-                Section(String(localized: "字号")) {
-                    HStack {
-                        Text(String(localized: "大小")).font(.caption).foregroundStyle(.secondary)
-                        Slider(value: $draft.fontSize, in: 10...72, step: 1)
-                        Text("\(Int(draft.fontSize))").monospacedDigit().frame(width: 34)
-                    }
-                }
-
-                Section(String(localized: "字体")) {
-                    Picker(String(localized: "字体"), selection: $draft.fontName) {
-                        ForEach(fontStore.allOptions) { opt in
-                            Text(opt.displayName).tag(opt.name)
-                        }
-                    }
-                    Button {
-                        showingFontImporter = true
-                    } label: {
-                        Label(String(localized: "导入自定义字体（ttf/otf）"), systemImage: "square.and.arrow.down")
-                    }
-                    if !fontStore.imported.isEmpty {
-                        Menu {
-                            ForEach(fontStore.imported) { f in
-                                Button(role: .destructive) {
-                                    fontStore.removeFont(f)
-                                    if draft.fontName == f.postScriptName { draft.fontName = "system" }
-                                } label: {
-                                    Label(String(format: String(localized: "删除字体 %@"), f.displayName),
-                                          systemImage: "trash")
-                                }
-                            }
-                        } label: {
-                            Text(String(localized: "管理已导入字体")).font(.caption)
-                        }
-                    }
-                }
-
-                Section(String(localized: "颜色")) {
-                    HStack(spacing: 12) {
-                        ForEach(InkPalette.colors) { item in
-                            Button {
-                                draft.colorHex = item.hex
-                            } label: {
-                                Circle()
-                                    .fill(Color(uiColor: UIColor(hex: item.hex) ?? .black))
-                                    .frame(width: 24, height: 24)
-                                    .overlay(
-                                        Circle().stroke(draft.colorHex == item.hex ? Color.primary : Color.clear,
-                                                        lineWidth: 2).padding(-3)
-                                    )
-                            }
-                            .accessibilityLabel(item.name)
-                        }
-                    }
-                }
-
-                Section(String(localized: "预览")) {
-                    Text(draft.text.isEmpty ? String(localized: "文字") : draft.text)
-                        .font(Font(uiFont))
-                        .foregroundStyle(Color(uiColor: UIColor(hex: draft.colorHex) ?? .black))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.vertical, 4)
-                }
+                contentSection
+                sizeSection
+                fontSection
+                colorSection
+                previewSection
             }
             .navigationTitle(isNew ? String(localized: "添加文字") : String(localized: "编辑文字"))
             .navigationBarTitleDisplayMode(.inline)
@@ -198,6 +136,89 @@ struct TextEditorSheet: View {
             }
         }
         .presentationDetents([.large])
+    }
+
+    @ViewBuilder
+    private var contentSection: some View {
+        Section(String(localized: "文字内容")) {
+            TextEditor(text: $draft.text)
+                .frame(minHeight: 90)
+        }
+    }
+
+    @ViewBuilder
+    private var sizeSection: some View {
+        Section(String(localized: "字号")) {
+            HStack {
+                Text(String(localized: "大小")).font(.caption).foregroundStyle(.secondary)
+                Slider(value: $draft.fontSize, in: 10...72, step: 1)
+                Text("\(Int(draft.fontSize))").monospacedDigit().frame(width: 34)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var fontSection: some View {
+        Section(String(localized: "字体")) {
+            Picker(String(localized: "字体"), selection: $draft.fontName) {
+                ForEach(fontStore.allOptions) { opt in
+                    Text(opt.displayName).tag(opt.name)
+                }
+            }
+            Button {
+                showingFontImporter = true
+            } label: {
+                Label(String(localized: "导入自定义字体（ttf/otf）"), systemImage: "square.and.arrow.down")
+            }
+            if !fontStore.imported.isEmpty {
+                Menu {
+                    ForEach(fontStore.imported) { f in
+                        Button(role: .destructive) {
+                            fontStore.removeFont(f)
+                            if draft.fontName == f.postScriptName { draft.fontName = "system" }
+                        } label: {
+                            Label(String(format: String(localized: "删除字体 %@"), f.displayName),
+                                  systemImage: "trash")
+                        }
+                    }
+                } label: {
+                    Text(String(localized: "管理已导入字体")).font(.caption)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var colorSection: some View {
+        Section(String(localized: "颜色")) {
+            HStack(spacing: 12) {
+                ForEach(InkPalette.colors) { item in
+                    Button {
+                        draft.colorHex = item.hex
+                    } label: {
+                        Circle()
+                            .fill(Color(uiColor: UIColor(hex: item.hex) ?? .black))
+                            .frame(width: 24, height: 24)
+                            .overlay(
+                                Circle().stroke(draft.colorHex == item.hex ? Color.primary : Color.clear,
+                                                lineWidth: 2).padding(-3)
+                            )
+                    }
+                    .accessibilityLabel(item.name)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var previewSection: some View {
+        Section(String(localized: "预览")) {
+            Text(draft.text.isEmpty ? String(localized: "文字") : draft.text)
+                .font(Font(uiFont))
+                .foregroundStyle(Color(uiColor: UIColor(hex: draft.colorHex) ?? .black))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 4)
+        }
     }
 
     private var uiFont: UIFont {

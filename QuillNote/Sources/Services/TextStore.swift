@@ -156,8 +156,14 @@ final class FontStore: ObservableObject {
         for font in imported {
             let url = root.appendingPathComponent(font.id)
             guard fileManager.fileExists(atPath: url.path) else { continue }
-            CTFontManagerRegisterFontsForURL(url as CFURL, .none) { _, stop in stop.pointee = true }
+            _ = registerFont(at: url)
         }
+    }
+
+    /// 注册字体到当前进程，返回是否成功。iOS 签名为 error 指针 + Bool 返回值。
+    @discardableResult
+    private func registerFont(at url: URL) -> Bool {
+        CTFontManagerRegisterFontsForURL(url as CFURL, .session, nil)
     }
 
     /// 系统预置字体（精选常用中英文字体，动态取可用名称）。
@@ -190,11 +196,10 @@ final class FontStore: ObservableObject {
         let ext = url.pathExtension.lowercased()
         guard ext == "ttf" || ext == "otf" else { return nil }
 
-        // 读取 PostScript 名称。
-        guard let descriptors = try? CTFontManagerCreateFontDescriptorsFromURL(url as CFURL),
-              let arr = descriptors as? [CTFontDescriptor],
-              let desc = arr.first,
-              let psName = CTFontDescriptorGetAttributeValue(desc, .fontPostScriptName) as? String else {
+        // 读取 PostScript 名称（用 descriptor 的 object(forKey:)，iOS16 稳定）。
+        guard let descriptors = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor],
+              let desc = descriptors.first,
+              let psName = desc.object(forKey: kCTFontPostScriptNameKey) as? String else {
             return nil
         }
         // 文件名用 psName + 扩展，避免冲突。
@@ -208,10 +213,10 @@ final class FontStore: ObservableObject {
 
         // 先删除同名旧记录，再注册。
         imported.removeAll { $0.id == fileName }
-        let ok = CTFontManagerRegisterFontsForURL(dest as CFURL, .none) { _, stop in stop.pointee = true }
+        let ok = registerFont(at: dest)
         guard ok || UIFont(name: psName, size: 12) != nil else { return nil }
 
-        let display = (CTFontDescriptorGetAttributeValue(desc, .fontFamilyName) as? String) ?? psName
+        let display = (desc.object(forKey: kCTFontFamilyNameKey) as? String) ?? psName
         let item = ImportedFont(id: fileName, displayName: display, postScriptName: psName)
         imported.append(item)
         persistIndex()
@@ -220,7 +225,7 @@ final class FontStore: ObservableObject {
 
     func removeFont(_ font: ImportedFont) {
         let url = root.appendingPathComponent(font.id)
-        CTFontManagerUnregisterFontsForURL(url as CFURL, .none) { _, stop in stop.pointee = true }
+        _ = CTFontManagerUnregisterFontsForURL(url as CFURL, .session, nil)
         try? fileManager.removeItem(at: url)
         imported.removeAll { $0.id == font.id }
         persistIndex()

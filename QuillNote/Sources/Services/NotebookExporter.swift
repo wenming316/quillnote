@@ -118,7 +118,7 @@ enum NotebookExporter {
                                          y: canvasRect.height * CGFloat(item.y) - size)
                     let box = CGRect(x: origin.x, y: origin.y, width: textW,
                                      height: canvasRect.height - max(0, origin.y))
-                    (item.text as NSString).draw(in: box, with: attrs)
+                    (item.text as NSString).draw(in: box, withAttributes: attrs)
                 }
             }
 
