@@ -221,6 +221,18 @@ final class LibraryStore: ObservableObject {
         return note
     }
 
+    /// 从图片新建笔记本：文件名作标题，图片作为单页文档页。
+    /// 导入失败时抛错且不留下空本。
+    @discardableResult
+    func createNotebook(fromImage url: URL) throws -> Notebook {
+        var note = Notebook(title: url.deletingPathExtension().lastPathComponent)
+        let store = DocumentStore(directory: dir(for: note.id))
+        note.pages = [try store.importImage(url: url)]
+        persist(note)
+        notebooks.insert(note, at: 0)
+        return note
+    }
+
     /// 软删除：移入回收站。
     func moveToTrash(_ id: UUID) {
         guard var note = notebooks.first(where: { $0.id == id }) else { return }

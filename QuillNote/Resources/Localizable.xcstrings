@@ -3148,6 +3148,17 @@
           }
         }
       }
+    },
+    "正在导入文件，请稍候…": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在导入文件，请稍候…"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

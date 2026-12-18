@@ -141,6 +141,9 @@ struct LibraryView: View {
                 }
             }
         }
+        .onOpenURL { url in
+            self.handleIncomingURL(url)
+        }
     }
 
     @ToolbarContentBuilder
@@ -212,6 +215,54 @@ struct LibraryView: View {
             }
             Button { sortMode = 2 } label: {
                 Label(String(localized: "按标题"), systemImage: sortMode == 2 ? "checkmark" : "textformat")
+            }
+        }
+    }
+
+    /// 接收其他 App 通过分享面板 / “打开方式”传来的文件，导入为笔记本并自动打开。
+    private func handleIncomingURL(_ url: URL) {
+        guard url.isFileURL, !self.isImportingEpub else { return }
+        let ext = url.pathExtension.lowercased()
+        let isDocument = EditorView.supportedDocumentExts.contains(ext)
+        let isImage = EditorView.supportedImageExts.contains(ext)
+        guard isDocument || isImage else {
+            self.importMessage = String(format: String(localized: "暂不支持格式 %@"),
+                                        ext.isEmpty ? "—" : ext)
+            return
+        }
+
+        // 外部 App 传入的 URL 通常需要安全作用域授权；整个导入期间保持访问。
+        let accessing = url.startAccessingSecurityScopedResource()
+        self.isImportingEpub = true
+        self.epubProgress = ext == "epub"
+            ? String(localized: "正在转换 epub，请稍候…")
+            : String(localized: "正在导入文件，请稍候…")
+        let lib = self.library
+
+        Task { @MainActor in
+            let result: Result<Notebook, Error>
+            do {
+                let note: Notebook
+                if ext == "epub" {
+                    note = try await lib.createNotebook(fromEpub: url)
+                } else if isDocument {
+                    note = try lib.createNotebook(fromDocument: url)
+                } else {
+                    note = try lib.createNotebook(fromImage: url)
+                }
+                result = .success(note)
+            } catch {
+                result = .failure(error)
+            }
+            if accessing { url.stopAccessingSecurityScopedResource() }
+
+            self.isImportingEpub = false
+            switch result {
+            case .success(let note):
+                self.path.append(note.id)
+            case .failure(let err):
+                self.importMessage = (err as? LocalizedError)?.errorDescription
+                    ?? String(localized: "导入失败")
             }
         }
     }
