@@ -88,11 +88,11 @@ struct PenSampleView: View {
                         .resizable()
                         .scaledToFit()
                         .frame(width: InkSample.size.width, height: InkSample.size.height)
-                        .foregroundStyle(pen.uiColor)
+                        .foregroundStyle(Color(uiColor: pen.uiColor))
                 } else {
                     Image(systemName: pen.ink.symbol)
                         .font(.system(size: 20))
-                        .foregroundStyle(pen.uiColor)
+                        .foregroundStyle(Color(uiColor: pen.uiColor))
                         .frame(width: InkSample.size.width, height: InkSample.size.height)
                 }
                 Text(pen.ink.displayName)
