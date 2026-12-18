@@ -9,11 +9,17 @@ struct InkCanvasView: UIViewRepresentable {
     let pageID: UUID
     let config: PenConfig
     let bridge: CanvasBridge
+    /// 由 SwiftUI GeometryReader 提供的画布显示尺寸（point）。布局即有值，
+    /// 用于跨设备笔迹坐标归一化的目标尺寸，避免依赖 updateUIView 时 bounds 可能为零。
+    let displaySize: CGSize
     /// 笔迹变化时回调（保存），由父视图传入；coordinator 持有稳定快照。
     /// canvasSize 为编辑时画布逻辑尺寸，供导出时精确复刻布局对齐笔迹与底图。
     let onSave: (PKDrawing, UUID, CGSize) -> Void
-    /// 加载当前页笔迹。
+    /// 加载当前页笔迹（原始坐标，供创建时建立撤销基线）。
     let load: (UUID) -> PKDrawing
+    /// 跨设备兼容加载：拿到布局后的真实画布尺寸，把原始坐标映射/平移到当前画布。
+    /// 只在首次布局完成后调用一次（coordinator 内去重），避免重复叠加变换。
+    var loadFitted: ((UUID, CGSize) -> PKDrawing)? = nil
     /// 仅编辑期（笔画发生变化）回调：用于让缩略图缓存失效。
     /// 关键约束：销毁期（dismantleUIView）绝不调用它，避免在 SwiftUI 销毁视图图时
     /// 写 @Published 触发 AttributeGraph 独占访问冲突而闪退。
@@ -70,12 +76,28 @@ struct InkCanvasView: UIViewRepresentable {
         context.coordinator.onPageSwipe = self.onPageSwipe
         context.coordinator.onInkChanged = self.onInkChanged
         context.coordinator.onZoom = self.onZoom
+        context.coordinator.loadFitted = self.loadFitted
         // 手形模式：单指即可触发翻页手势（此时画布不绘制，无冲突）；书写模式仍要求双指。
         context.coordinator.handMode = (self.config.kind == .hand)
         return canvas
     }
 
     func updateUIView(_ canvas: PKCanvasView, context: Context) {
+        // 跨设备坐标归一化：布局完成后画布尺寸才有效。首次拿到有效尺寸时，把从备份恢复的
+        // 「录制画布坐标系」笔迹一次性映射到当前画布，重新贴合等比铺满的底图；并把撤销
+        // 基线同步为归一化后的 drawing。之后用户保存会写入当前尺寸，下次加载即为同坐标系，
+        // 无需再次变换——因此这是自愈的一次性修正。
+        let targetSize = self.displaySize.width > 4 ? self.displaySize : canvas.bounds.size
+        if !context.coordinator.didFitDrawing,
+           let fit = context.coordinator.loadFitted,
+           targetSize.width > 4, targetSize.height > 4 {
+            context.coordinator.didFitDrawing = true
+            let fitted = fit(self.pageID, targetSize)
+            canvas.drawing = fitted
+            // 撤销基线同步为归一化后的笔迹（不清空该页既有 undo 历史）。
+            self.bridge.attach(canvas, pageID: self.pageID, initial: fitted)
+        }
+
         // 仅在工具配置变化时换笔；绝不在这里回写 drawing（避免覆盖用户笔迹）。
         if context.coordinator.lastConfig != self.config {
             canvas.tool = self.config.makeTool()
@@ -124,6 +146,9 @@ struct InkCanvasView: UIViewRepresentable {
         var onPageSwipe: ((Int) -> Void)?
         var onInkChanged: ((UUID) -> Void)?
         var onZoom: ((CGFloat, CGPoint) -> Void)?
+        var loadFitted: ((UUID, CGSize) -> PKDrawing)?
+        /// 跨设备归一化只做一次，避免 updateUIView 多次触发时重复叠加变换。
+        var didFitDrawing = false
         var lastResetToken: Int = 0
         /// 手形浏览模式：单指滑动画布不绘制，可用于翻页/平移；书写模式要求双指翻页。
         var handMode: Bool = false

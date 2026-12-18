@@ -378,10 +378,14 @@ struct EditorView: View {
         // 否则会经 self.inkStore 访问 @EnvironmentObject、经 self.thumbCache 写 @Published，
         // 与 SwiftUI 销毁 AttributeGraph 时产生独占访问冲突而闪退。
         let ink = self.inkStore
+        let docs = self.documentStore
         let cache = self.thumbCache
         let imgStore = self.imageStore
         let zoomScale = self.$pageZoomScale
         let zoomOrigin = self.$pageZoomOrigin
+        // 底图宽高比：文档/图片页读实际比例，空白页 nil（整块画布映射）。
+        // 供跨设备恢复后笔迹坐标归一化使用，只捕获值快照，不捕获 self。
+        let bgAspect: CGFloat? = page.kind == .blank ? nil : docs.lightweightAspectRatio(for: page)
         HStack(spacing: 0) {
             // 左侧缩略栏：可隐藏，点按跳页，长按切换书签，多选复制/删除，末尾新增/粘贴。
             if self.showThumbnails {
@@ -408,6 +412,7 @@ struct EditorView: View {
             }
 
             VStack(spacing: 0) {
+                GeometryReader { canvasGeo in
                 ZStack(alignment: .topLeading) {
                     // 空白页用纸型背景；文档/图片页渲染素材图。批注层不变，走同一套稳定逻辑。
                     // 背景层随画布一起缩放：套用与 UIKit zoomed view 完全相同的变换，
@@ -429,6 +434,7 @@ struct EditorView: View {
                         pageID: page.id,
                         config: self.config,
                         bridge: self.bridge,
+                        displaySize: canvasGeo.size,
                         // 纯文件 IO 闭包：只捕获局部 ink 快照，绝不捕获 self。
                         // 该闭包会在视图销毁（返回/换页）时由 dismantleUIView 调用。
                         onSave: { drawing, pageID, size in
@@ -437,6 +443,11 @@ struct EditorView: View {
                         },
                         load: { pageID in
                             ink.load(pageID: pageID)
+                        },
+                        // 跨设备归一化：拿到布局后的真实画布尺寸，一次性把笔迹贴合到底图。
+                        loadFitted: { pageID, displaySize in
+                            ink.load(pageID: pageID, displaySize: displaySize,
+                                     backgroundAspect: bgAspect)
                         },
                         // 缩略图失效只在编辑期（笔画变化）触发，销毁期绝不执行。
                         onInkChanged: { pageID in
@@ -509,6 +520,7 @@ struct EditorView: View {
                     .offset(x: zoomOrigin.wrappedValue.x, y: zoomOrigin.wrappedValue.y)
                 }
                 .clipped()
+                } // GeometryReader
 
                 Divider()
                 InkToolbar(

@@ -140,6 +140,27 @@ final class DocumentStore {
         return img.size.width / max(img.size.height, 1)
     }
 
+    /// 轻量宽高比：不渲染整页图片，直接从 PDF mediaBox / 图片尺寸读取，
+    /// 供跨设备笔迹坐标归一化使用（避免每次换页都做一次 1400px 渲染）。
+    func lightweightAspectRatio(for page: Page) -> CGFloat? {
+        switch page.kind {
+        case .document:
+            guard let rel = page.sourceFile, let idx = page.sourcePage,
+                  let doc = PDFDocument(url: directory.appendingPathComponent(rel)),
+                  let pdfPage = doc.page(at: idx) else { return nil }
+            let box = pdfPage.bounds(for: .mediaBox)
+            guard box.width > 0, box.height > 0 else { return nil }
+            return box.width / box.height
+        case .image:
+            guard let rel = page.sourceFile,
+                  let img = UIImage(contentsOfFile: directory.appendingPathComponent(rel).path) else { return nil }
+            guard img.size.width > 0, img.size.height > 0 else { return nil }
+            return img.size.width / img.size.height
+        case .blank:
+            return nil
+        }
+    }
+
     // MARK: - 文件操作
 
     private func uniqueAssetURL(ext: String) -> URL {
