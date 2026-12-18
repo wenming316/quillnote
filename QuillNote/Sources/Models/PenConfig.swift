@@ -27,7 +27,7 @@ struct PenConfig: Equatable {
         }
         var symbol: String {
             switch self {
-            case .hand:   return "hand"
+            case .hand:   return "hand.raised"  // 单独的 "hand" 不是有效 SF Symbol，会渲染为空白；hand.raised 自 iOS13 起可用
             case .pencil: return "pencil"
             case .pen:    return "pencil.tip"      // pen.nib 是 iOS17 符号，16.6 上为空白
             case .brush:  return "paintbrush"

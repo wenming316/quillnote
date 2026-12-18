@@ -91,91 +91,6 @@ struct EditorView: View {
         }
         .navigationTitle(self.notebook?.title ?? "")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItemGroup(placement: .navigationBarTrailing) {
-                // 统一「添加」入口：展开后是有中文文字的菜单，避免图标拥挤/认不出。
-                Menu {
-                    Button { self.showDocumentImporter = true } label: {
-                        Label(String(localized: "导入文档"), systemImage: "doc.badge.plus")
-                    }
-                    Button { self.showImageImporter = true } label: {
-                        Label(String(localized: "插入图片"), systemImage: "photo")
-                    }
-                    Button { self.showStickerLibrary = true } label: {
-                        Label(String(localized: "图案与签名"), systemImage: "star.square")
-                    }
-                    Button { self.addText() } label: {
-                        Label(String(localized: "添加文字"), systemImage: "text.bubble")
-                    }
-                    Divider()
-                    Button { self.exportPDF() } label: {
-                        Label(String(localized: "导出 PDF"), systemImage: "square.and.arrow.up")
-                    }
-                } label: {
-                    Image(systemName: "plus.circle.fill")
-                }
-                .accessibilityLabel(String(localized: "添加"))
-
-                // 缩放复位：把整页缩放回 1x。
-                Button { self.resetZoomToken += 1 } label: {
-                    Image(systemName: "arrow.up.left.and.arrow.down.right")
-                }
-                .accessibilityLabel(String(localized: "复位缩放"))
-
-                // 缩略栏显示/隐藏。
-                Button { self.showThumbnails.toggle() } label: {
-                    Image(systemName: self.showThumbnails ? "sidebar.left" : "sidebar.left")
-                        .foregroundStyle(self.showThumbnails ? Color.accentColor : Color.primary)
-                }
-                .accessibilityLabel(String(localized: "缩略栏"))
-
-                // 当前页书签切换。
-                Button { self.toggleBookmarkCurrent() } label: {
-                    Image(systemName: (self.currentPage?.isBookmarked ?? false) ? "bookmark.fill" : "bookmark")
-                        .foregroundStyle((self.currentPage?.isBookmarked ?? false) ? Color.accentColor : Color.primary)
-                }
-                .accessibilityLabel(String(localized: "书签"))
-
-                Button { self.toggleLasso() } label: {
-                    Image(systemName: self.lassoActive ? "lasso.brightblend" : "lasso")
-                        .foregroundStyle(self.lassoActive ? Color.accentColor : Color.primary)
-                }
-                .accessibilityLabel(String(localized: "套索"))
-
-                Menu {
-                    Button { self.showTemplatePicker = true } label: {
-                        Label(String(localized: "更换正文纸型"), systemImage: "grid")
-                    }
-                    Button { self.showLayoutSheet = true } label: {
-                        Label(String(localized: "版式与间距"), systemImage: "ruler")
-                    }
-                    Button { self.showTemplateGallery = true } label: {
-                        Label(String(localized: "套用整套模板"), systemImage: "paintbrush.fill")
-                    }
-                } label: {
-                    Image(systemName: "grid")
-                }
-                .accessibilityLabel(String(localized: "模板"))
-
-                Button { self.toggleTextMode() } label: {
-                    Image(systemName: self.textMode ? "text.bubble.fill" : "text.bubble")
-                        .foregroundStyle(self.textMode ? Color.accentColor : Color.primary)
-                }
-                .accessibilityLabel(String(localized: "文字"))
-
-                // 图片对象整理：点选后可裁剪/缩放/旋转/移动。
-                Button { self.toggleImageMode() } label: {
-                    Image(systemName: "photo.on.rectangle")
-                        .foregroundStyle(self.imageMode ? Color.accentColor : Color.primary)
-                }
-                .accessibilityLabel(String(localized: "整理图片"))
-
-                Button { self.showPageList = true } label: {
-                    Image(systemName: "rectangle.stack")
-                }
-                .accessibilityLabel(String(localized: "页面"))
-            }
-        }
         .sheet(isPresented: self.$showPageList) {
             PageListView(notebookID: self.notebookID, currentIndex: self.$currentPageIndex)
                 .environmentObject(self.library)
@@ -348,6 +263,114 @@ struct EditorView: View {
         }
     }
 
+    /// 顶部工具条：横向可滚动，窄屏 iPhone 也能左右滑动访问全部工具，不再被导航栏截断隐藏。
+    /// 用 safeAreaInset(edge: .top) 贴在导航栏下方，iPad 上多余空间自然留白。
+    @ViewBuilder
+    private func topToolStrip() -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 4) {
+                // 添加：导入文档 / 插入图片 / 图案签名 / 文字 / 导出 PDF
+                Menu {
+                    Button { self.showDocumentImporter = true } label: {
+                        Label(String(localized: "导入文档"), systemImage: "doc.badge.plus")
+                    }
+                    Button { self.showImageImporter = true } label: {
+                        Label(String(localized: "插入图片"), systemImage: "photo")
+                    }
+                    Button { self.showStickerLibrary = true } label: {
+                        Label(String(localized: "图案与签名"), systemImage: "star.square")
+                    }
+                    Button { self.addText() } label: {
+                        Label(String(localized: "添加文字"), systemImage: "text.bubble")
+                    }
+                    Divider()
+                    Button { self.exportPDF() } label: {
+                        Label(String(localized: "导出 PDF"), systemImage: "square.and.arrow.up")
+                    }
+                } label: {
+                    self.toolChip(icon: "plus.circle.fill", label: String(localized: "添加"))
+                }
+
+                self.toolButton(icon: "arrow.up.left.and.arrow.down.right",
+                                label: String(localized: "复位缩放")) {
+                    self.resetZoomToken += 1
+                }
+
+                self.toolButton(icon: "sidebar.left", label: String(localized: "缩略栏"),
+                                active: self.showThumbnails) {
+                    self.showThumbnails.toggle()
+                }
+
+                self.toolButton(icon: (self.currentPage?.isBookmarked ?? false) ? "bookmark.fill" : "bookmark",
+                                label: String(localized: "书签"),
+                                active: (self.currentPage?.isBookmarked ?? false)) {
+                    self.toggleBookmarkCurrent()
+                }
+
+                self.toolButton(icon: self.lassoActive ? "lasso.brightblend" : "lasso",
+                                label: String(localized: "套索"), active: self.lassoActive) {
+                    self.toggleLasso()
+                }
+
+                // 模板：正文纸型 / 版式间距 / 整套模板
+                Menu {
+                    Button { self.showTemplatePicker = true } label: {
+                        Label(String(localized: "更换正文纸型"), systemImage: "grid")
+                    }
+                    Button { self.showLayoutSheet = true } label: {
+                        Label(String(localized: "版式与间距"), systemImage: "ruler")
+                    }
+                    Button { self.showTemplateGallery = true } label: {
+                        Label(String(localized: "套用整套模板"), systemImage: "paintbrush.fill")
+                    }
+                } label: {
+                    self.toolChip(icon: "grid", label: String(localized: "模板"))
+                }
+
+                self.toolButton(icon: self.textMode ? "text.bubble.fill" : "text.bubble",
+                                label: String(localized: "文字"), active: self.textMode) {
+                    self.toggleTextMode()
+                }
+
+                self.toolButton(icon: "photo.on.rectangle", label: String(localized: "整理图片"),
+                                active: self.imageMode) {
+                    self.toggleImageMode()
+                }
+
+                self.toolButton(icon: "rectangle.stack", label: String(localized: "页面")) {
+                    self.showPageList = true
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+        }
+        .frame(height: 60)
+        .background(.regularMaterial)
+    }
+
+    private func toolButton(icon: String, label: String, active: Bool = false,
+                            action: @escaping () -> Void) -> some View {
+        Button { action() } label: {
+            self.toolChip(icon: icon, label: label, active: active)
+        }
+    }
+
+    private func toolChip(icon: String, label: String, active: Bool = false) -> some View {
+        VStack(spacing: 3) {
+            Image(systemName: icon)
+                .font(.system(size: 18, weight: .medium))
+            Text(label)
+                .font(.system(size: 10))
+                .lineLimit(1)
+        }
+        .frame(width: 56)
+        .padding(.vertical, 4)
+        .background(active ? Color.accentColor.opacity(0.16) : Color.clear)
+        .foregroundStyle(active ? Color.accentColor : Color.primary)
+        .cornerRadius(8)
+        .accessibilityLabel(label)
+    }
+
     @ViewBuilder
     private func editorContent(notebook nb: Notebook, page: Page) -> some View {
         // 在视图构建期（安全时机）把依赖解析为局部快照，供画布回调捕获。
@@ -497,6 +520,9 @@ struct EditorView: View {
                     onClear: { self.bridge.clear() }
                 )
             }
+        }
+        .safeAreaInset(edge: .top) {
+            self.topToolStrip()
         }
         .safeAreaInset(edge: .bottom) {
             self.pageNavigationBar(pageCount: nb.pages.count)
