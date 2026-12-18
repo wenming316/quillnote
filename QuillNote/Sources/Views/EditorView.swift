@@ -267,8 +267,9 @@ struct EditorView: View {
     /// 用 safeAreaInset(edge: .top) 贴在导航栏下方，iPad 上多余空间自然留白。
     @ViewBuilder
     private func topToolStrip() -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 4) {
+        // 双行布局：9 个工具在 iPhone 窄屏也能一次全部显示，无需横向滚动、不被截断。
+        VStack(spacing: 2) {
+            HStack(spacing: 2) {
                 // 添加：导入文档 / 插入图片 / 图案签名 / 文字 / 导出 PDF
                 Menu {
                     Button { self.showDocumentImporter = true } label: {
@@ -311,7 +312,8 @@ struct EditorView: View {
                                 label: String(localized: "套索"), active: self.lassoActive) {
                     self.toggleLasso()
                 }
-
+            }
+            HStack(spacing: 2) {
                 // 模板：正文纸型 / 版式间距 / 整套模板
                 Menu {
                     Button { self.showTemplatePicker = true } label: {
@@ -341,10 +343,10 @@ struct EditorView: View {
                     self.showPageList = true
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity)
         }
-        .frame(height: 60)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 4)
         .background(.regularMaterial)
     }
 
