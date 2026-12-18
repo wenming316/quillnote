@@ -36,13 +36,23 @@ struct EditorView: View {
     @State private var notice: String?
     @StateObject private var stickerStore = StickerStore()
 
-    // 左侧缩略栏（显示状态持久化，缩放复位令牌）
+    // 左侧缩略栏（显示状态持久化，缩放复位令牌 + 多选编辑）
     @AppStorage("qn.thumbnailSidebar.visible") private var showThumbnails = true
     @State private var resetZoomToken: Int = 0
+    @State private var thumbEditMode = false
+    @State private var thumbSelection: Set<UUID> = []
+    @ObservedObject private var pageClipboard = PageClipboard.shared
 
     // 缩略图缓存与书签跳转
     @StateObject private var thumbCache = ThumbnailCache()
     @State private var showBookmarkJump = false
+
+    // 浮动图片对象层：点选后裁剪/缩放/旋转/移动
+    @StateObject private var imageStore = ImageAnnotationStore(directory: .temporaryDirectory)
+    @State private var imageMode = false
+    @State private var selectedImageID: UUID?
+    @State private var cropTarget: ImageAnnotation?
+    @State private var cropSourceImage: UIImage?
 
     // 整页缩放同步：画布内部 zoom 的倍率与视觉原点，供背景/底图/文字层对齐。
     @State private var pageZoomScale: CGFloat = 1
@@ -152,6 +162,13 @@ struct EditorView: View {
                         .foregroundStyle(self.textMode ? Color.accentColor : Color.primary)
                 }
                 .accessibilityLabel(String(localized: "文字"))
+
+                // 图片对象整理：点选后可裁剪/缩放/旋转/移动。
+                Button { self.toggleImageMode() } label: {
+                    Image(systemName: "photo.on.rectangle")
+                        .foregroundStyle(self.imageMode ? Color.accentColor : Color.primary)
+                }
+                .accessibilityLabel(String(localized: "整理图片"))
 
                 Button { self.showPageList = true } label: {
                     Image(systemName: "rectangle.stack")
@@ -292,8 +309,41 @@ struct EditorView: View {
                 ActivityView(items: [url]) { self.shareURL = nil }
             }
         }
+        // 对已插入的浮动图片再次裁剪：裁剪后替换素材文件并更新尺寸比例。
+        .sheet(isPresented: .init(
+            get: { self.cropSourceImage != nil },
+            set: { if !$0 { self.cropSourceImage = nil; self.cropTarget = nil } }
+        )) {
+            if let src = self.cropSourceImage {
+                ImageCropView(
+                    image: src,
+                    onConfirm: { cropped in
+                        let store = self.imageStore
+                        if let target = self.cropTarget,
+                           let data = cropped.pngData(),
+                           let rel = store.saveImageData(data, ext: "png") {
+                            var changed = target
+                            let old = changed.assetFile
+                            changed.assetFile = rel
+                            changed.aspect = Double(cropped.size.height / max(1, cropped.size.width))
+                            store.update(changed)
+                            store.removeAsset(relPath: old)
+                            self.thumbCache.invalidate(pageID: changed.pageID)
+                        }
+                        self.cropSourceImage = nil
+                        self.cropTarget = nil
+                    },
+                    onCancel: {
+                        self.cropSourceImage = nil
+                        self.cropTarget = nil
+                    }
+                )
+            }
+        }
         .onAppear {
-            self.textStore.rebind(directory: self.library.directory(for: self.notebookID))
+            let dir = self.library.directory(for: self.notebookID)
+            self.textStore.rebind(directory: dir)
+            self.imageStore.rebind(directory: dir)
             self.load()
         }
     }
@@ -306,10 +356,11 @@ struct EditorView: View {
         // 与 SwiftUI 销毁 AttributeGraph 时产生独占访问冲突而闪退。
         let ink = self.inkStore
         let cache = self.thumbCache
+        let imgStore = self.imageStore
         let zoomScale = self.$pageZoomScale
         let zoomOrigin = self.$pageZoomOrigin
         HStack(spacing: 0) {
-            // 左侧缩略栏：可隐藏，点按跳页，长按切换书签。
+            // 左侧缩略栏：可隐藏，点按跳页，长按切换书签，多选复制/删除，末尾新增/粘贴。
             if self.showThumbnails {
                 ThumbnailSidebar(
                     notebook: nb,
@@ -318,8 +369,16 @@ struct EditorView: View {
                     inkStore: ink,
                     documentStore: self.documentStore,
                     textStore: self.textStore,
+                    imageStore: imgStore,
+                    editMode: self.$thumbEditMode,
+                    selection: self.$thumbSelection,
+                    clipboard: self.pageClipboard,
                     onSelect: { idx in self.goPage(idx) },
-                    onToggleBookmark: { id in self.toggleBookmark(id, in: nb) }
+                    onToggleBookmark: { id in self.toggleBookmark(id, in: nb) },
+                    onCopy: { self.copyPages(ids: self.thumbSelection, in: nb) },
+                    onDelete: { self.deletePages(ids: self.thumbSelection, in: nb) },
+                    onAddPage: { self.addPageAtEnd(in: nb) },
+                    onPaste: { self.pastePages(after: nb.pages.count - 1, in: nb) }
                 )
                 .frame(width: 96)
                 .transition(.move(edge: .leading))
@@ -398,6 +457,33 @@ struct EditorView: View {
                         .scaleEffect(zoomScale.wrappedValue, anchor: .topLeading)
                         .offset(x: zoomOrigin.wrappedValue.x, y: zoomOrigin.wrappedValue.y)
                     }
+
+                    // 浮动图片层：图片模式下点选图片并裁剪/缩放/旋转/移动。随画布一起缩放。
+                    // 非图片模式整层穿透，不挡手写；始终绘制以便能看到已插入的图片。
+                    ImageOverlayView(
+                        pageID: page.id,
+                        store: imgStore,
+                        imageMode: self.imageMode && !self.lassoActive && !self.textMode,
+                        selectedID: self.$selectedImageID,
+                        onChange: { changed in
+                            imgStore.update(changed)
+                            cache.invalidate(pageID: page.id)
+                        },
+                        onDelete: { imageID in
+                            imgStore.remove(id: imageID)
+                            self.selectedImageID = nil
+                            cache.invalidate(pageID: page.id)
+                        },
+                        onRequestCrop: { item in
+                            if let img = self.imageStore.image(for: item) {
+                                self.cropTarget = item
+                                self.cropSourceImage = img
+                            }
+                        }
+                    )
+                    .id(page.id)
+                    .scaleEffect(zoomScale.wrappedValue, anchor: .topLeading)
+                    .offset(x: zoomOrigin.wrappedValue.x, y: zoomOrigin.wrappedValue.y)
                 }
                 .clipped()
 
@@ -497,6 +583,16 @@ struct EditorView: View {
         self.library.update(nb)
     }
 
+    /// 在笔记本末尾新增一页（缩略栏底部「新增页」入口）。
+    private func addPageAtEnd(in nb: Notebook) {
+        guard var changed = self.notebook else { return }
+        changed.pages.append(Page(kind: .blank))
+        let newIndex = changed.pages.count - 1
+        self.library.update(changed)
+        self.goPage(newIndex)
+        self.notice = String(localized: "已在末尾新增一页")
+    }
+
     private func changeTemplate(_ raw: String) {
         guard var nb = self.notebook else { return }
         nb.pageTemplate = raw
@@ -518,12 +614,26 @@ struct EditorView: View {
         self.notice = String(format: String(localized: "已套用模板「%@」"), tpl.name)
     }
 
-    /// 切换文字模式：与套索互斥，进入文字模式时退出套索。
+    /// 切换文字模式：与套索/图片整理互斥。
     private func toggleTextMode() {
         self.textMode.toggle()
         if self.textMode {
             self.lassoActive = false
             self.lassoSelection = []
+            self.imageMode = false
+            self.selectedImageID = nil
+        }
+    }
+
+    /// 切换图片整理模式：与套索/文字互斥。
+    private func toggleImageMode() {
+        self.imageMode.toggle()
+        if self.imageMode {
+            self.lassoActive = false
+            self.lassoSelection = []
+            self.textMode = false
+        } else {
+            self.selectedImageID = nil
         }
     }
 
@@ -545,10 +655,134 @@ struct EditorView: View {
         self.notice = String(localized: "版式已更新")
     }
 
-    /// 切换套索模式：开启时清除选中、阻止翻页误触。
+    /// 切换套索模式：开启时清除选中、阻止翻页误触；与文字/图片整理互斥。
     private func toggleLasso() {
         self.lassoActive.toggle()
-        if !self.lassoActive { self.lassoSelection = [] }
+        if self.lassoActive {
+            self.textMode = false
+            self.imageMode = false
+            self.selectedImageID = nil
+        } else {
+            self.lassoSelection = []
+        }
+    }
+
+    // MARK: - 页面多选：复制 / 删除 / 粘贴
+
+    /// 复制选中的页：按页序生成完整快照（笔迹/画布尺寸/文字/图片及图片二进制）。
+    private func copyPages(ids: Set<UUID>, in nb: Notebook) {
+        guard !ids.isEmpty else {
+            self.notice = String(localized: "请先选择要复制的页面")
+            return
+        }
+        let ink = self.inkStore
+        let texts = self.textStore
+        let images = self.imageStore
+        var snaps: [PageSnapshot] = []
+        for page in nb.pages where ids.contains(page.id) {
+            let imgs = images.items(for: page.id).map { (annotation: $0, data: images.imageData(for: $0)) }
+            let snap = PageSnapshot(
+                page: page,
+                inkData: ink.rawInkData(pageID: page.id),
+                canvasData: ink.rawCanvasData(pageID: page.id),
+                texts: texts.items(for: page.id),
+                images: imgs
+            )
+            snaps.append(snap)
+        }
+        self.pageClipboard.copy(snaps)
+        self.thumbSelection = []
+        self.thumbEditMode = false
+        self.notice = String(format: String(localized: "已复制 %d 页"), snaps.count)
+    }
+
+    /// 删除选中的页：按稳定 id 删除，禁止删空（至少保留一页）。
+    private func deletePages(ids: Set<UUID>, in nb: Notebook) {
+        guard !ids.isEmpty else {
+            self.notice = String(localized: "请先选择要删除的页面")
+            return
+        }
+        var changed = nb
+        let removable = changed.pages.filter { ids.contains($0.id) }
+        guard !removable.isEmpty else { return }
+        // 至少保留一页：若要删光，留第一页。
+        var idsToDelete = ids
+        if removable.count == changed.pages.count, let first = changed.pages.first {
+            idsToDelete.remove(first.id)
+        }
+        let ink = self.inkStore
+        let texts = self.textStore
+        let images = self.imageStore
+        for page in changed.pages where idsToDelete.contains(page.id) {
+            ink.remove(pageID: page.id)
+            texts.remove(pageID: page.id)
+            images.remove(pageID: page.id)
+        }
+        changed.pages.removeAll { idsToDelete.contains($0.id) }
+        if changed.pages.isEmpty { changed.pages = [Page(kind: .blank)] }
+
+        // 当前页若被删除，落到紧邻的下一页（或末页）。
+        if let cur = self.currentPage, idsToDelete.contains(cur.id) {
+            self.currentPageIndex = min(self.currentPageIndex, changed.pages.count - 1)
+        } else if let curID = self.currentPage?.id {
+            self.currentPageIndex = max(0, changed.pages.firstIndex(where: { $0.id == curID }) ?? 0)
+        }
+        self.pageZoomScale = 1
+        self.pageZoomOrigin = .zero
+        self.thumbSelection = []
+        self.thumbEditMode = false
+        self.library.update(changed)
+        self.notice = String(format: String(localized: "已删除 %d 页"), idsToDelete.count)
+    }
+
+    /// 把剪贴板中的页粘贴到 afterIndex 之后，粘贴页使用全新 id 与独立素材。
+    private func pastePages(after afterIndex: Int, in nb: Notebook) {
+        let snaps = self.pageClipboard.snapshots
+        guard !snaps.isEmpty else {
+            self.notice = String(localized: "剪贴板中没有页面")
+            return
+        }
+        var changed = nb
+        let ink = self.inkStore
+        let texts = self.textStore
+        let images = self.imageStore
+        let insertAt = min(max(0, afterIndex + 1), changed.pages.count)
+        var newPages: [Page] = []
+        for snap in snaps {
+            var page = snap.page
+            let newID = UUID()
+            page.id = newID
+            page.isBookmarked = false
+
+            // 笔迹与画布尺寸按新 id 落盘。
+            ink.writeRawInkData(snap.inkData, pageID: newID)
+            ink.writeRawCanvasData(snap.canvasData, pageID: newID)
+
+            // 文档/整页图片素材：复用原文件（相对路径不变，只读共享，删除页不会删素材）。
+            // 文字对象：复制并改挂新页 id。
+            for var t in snap.texts {
+                t.id = UUID()
+                t.pageID = newID
+                _ = texts.add(t)
+            }
+            // 浮动图片：复制图片二进制到新素材文件，复制注释并改挂新页 id。
+            for entry in snap.images {
+                guard let data = entry.data,
+                      let rel = images.saveImageData(data, ext: (entry.annotation.assetFile as NSString).pathExtension) else { continue }
+                var ann = entry.annotation
+                ann.id = UUID()
+                ann.pageID = newID
+                ann.assetFile = rel
+                _ = images.add(ann)
+            }
+            newPages.append(page)
+        }
+        changed.pages.insert(contentsOf: newPages, at: insertAt)
+        self.library.update(changed)
+        self.goPage(insertAt)
+        self.thumbSelection = []
+        self.thumbEditMode = false
+        self.notice = String(format: String(localized: "已粘贴 %d 页"), newPages.count)
     }
 
     /// 插入图案 / 签名：按笔迹真实包围盒等比缩放并居中，合并进当前页笔迹。
@@ -591,12 +825,15 @@ struct EditorView: View {
         self.isExporting = true
         let ink = self.inkStore
         let docs = self.documentStore
+        let texts = self.textStore
+        let imgs = self.imageStore
         DispatchQueue.global(qos: .userInitiated).async {
             let result: Result<URL, Error>
             do {
                 result = .success(try NotebookExporter.export(notebook: nb, inkStore: ink,
                                                               documentStore: docs,
-                                                              textStore: self.textStore))
+                                                              textStore: texts,
+                                                              imageStore: imgs))
             } catch {
                 result = .failure(error)
             }
@@ -690,21 +927,31 @@ struct EditorView: View {
         }
     }
 
-    /// 在当前页之后插入相册图片页。
+    /// 在当前页插入一张缩小的浮动图片（不占满整页），并进入图片整理模式选中它。
     private func insertImage(data: Data) {
-        guard var nb = self.notebook else { return }
-        do {
-            let page = try self.documentStore.importImage(data: data)
-            let insertAt = self.currentPageIndex + 1
-            nb.pages.insert(page, at: insertAt)
-            self.library.update(nb)
-            self.currentPageIndex = insertAt
-            self.importMessage = String(localized: "已插入图片")
-        } catch let err as LocalizedError {
-            self.importMessage = err.errorDescription ?? String(localized: "插入失败")
-        } catch {
+        guard let page = self.currentPage,
+              let image = UIImage(data: data),
+              let rel = self.imageStore.saveImageData(data, ext: "jpg") else {
             self.importMessage = String(localized: "插入失败")
+            return
         }
+        let aspect = Double(image.size.height / max(1, image.size.width))
+        // 默认宽度约 38%，居中放置，避免占满整页。
+        let ann = ImageAnnotation(
+            pageID: page.id,
+            assetFile: rel,
+            x: 0.5, y: 0.5,
+            width: 0.38,
+            aspect: aspect,
+            rotation: 0
+        )
+        _ = self.imageStore.add(ann)
+        self.thumbCache.invalidate(pageID: page.id)
+        self.imageMode = true
+        self.textMode = false
+        self.lassoActive = false
+        self.selectedImageID = ann.id
+        self.importMessage = String(localized: "已插入图片，可点选后拖动/缩放/旋转/裁剪")
     }
 }
 
@@ -782,8 +1029,11 @@ private struct PageListView: View {
     private func deletePage(id: UUID, in nb: Notebook) {
         guard let removeIndex = nb.pages.firstIndex(where: { $0.id == id }) else { return }
         var changed = nb
-        let store = InkStore(directory: self.library.directory(for: self.notebookID))
+        let dir = self.library.directory(for: self.notebookID)
+        let store = InkStore(directory: dir)
         store.remove(pageID: id)                       // 删除该页笔迹文件
+        TextStore(directory: dir).remove(pageID: id)   // 删除该页文字对象
+        ImageAnnotationStore(directory: dir).remove(pageID: id) // 删除该页浮动图片
         changed.pages.remove(at: removeIndex)
         if changed.pages.isEmpty { changed.pages = [Page(kind: .blank)] }
 
@@ -905,14 +1155,16 @@ private final class ThumbnailCache: ObservableObject {
 
     /// 确保某页缩略图存在；不存在则后台生成后回主线程发布。
     func ensure(page: Page, notebook: Notebook, inkStore: InkStore,
-                documentStore: DocumentStore, textStore: TextStore?) {
+                documentStore: DocumentStore, textStore: TextStore?,
+                imageStore: ImageAnnotationStore) {
         guard images[page.id] == nil, !generating.contains(page.id) else { return }
         generating.insert(page.id)
         // 捕获值快照，后台合成（UIKit 图像渲染可在后台线程）。
         DispatchQueue.global(qos: .userInitiated).async {
             let img = NotebookExporter.thumbnail(
                 for: page, notebook: notebook, inkStore: inkStore,
-                documentStore: documentStore, textStore: textStore
+                documentStore: documentStore, textStore: textStore,
+                imageStore: imageStore
             )
             DispatchQueue.main.async {
                 self.generating.remove(page.id)
@@ -922,7 +1174,8 @@ private final class ThumbnailCache: ObservableObject {
     }
 }
 
-/// 左侧缩略栏：纵向滚动显示每页缩略图，点按跳页、长按切换书签，当前页高亮。
+/// 左侧缩略栏：纵向滚动显示每页缩略图。
+/// 普通模式：点按跳页、长按切换书签；编辑模式：点按多选，顶部复制/删除，底部新增/粘贴。
 private struct ThumbnailSidebar: View {
     let notebook: Notebook
     @Binding var currentIndex: Int
@@ -930,58 +1183,146 @@ private struct ThumbnailSidebar: View {
     let inkStore: InkStore
     let documentStore: DocumentStore
     let textStore: TextStore?
+    let imageStore: ImageAnnotationStore
+    @Binding var editMode: Bool
+    @Binding var selection: Set<UUID>
+    @ObservedObject var clipboard: PageClipboard
     let onSelect: (Int) -> Void
     let onToggleBookmark: (UUID) -> Void
+    let onCopy: () -> Void
+    let onDelete: () -> Void
+    let onAddPage: () -> Void
+    let onPaste: () -> Void
+
+    private func toggle(_ id: UUID) {
+        if self.selection.contains(id) { self.selection.remove(id) } else { self.selection.insert(id) }
+    }
 
     var body: some View {
-        ScrollView {
-            LazyVStack(spacing: 12) {
-                ForEach(Array(notebook.pages.enumerated()), id: \.element.id) { i, page in
-                    let isCurrent = i == self.currentIndex
-                    VStack(spacing: 4) {
-                        ZStack {
-                            RoundedRectangle(cornerRadius: 4)
-                                .fill(Color.white)
-                                .shadow(radius: 1)
-                            if let img = self.cache.image(for: page.id) {
-                                Image(uiImage: img)
-                                    .resizable()
-                                    .scaledToFit()
-                                    .padding(2)
-                            } else {
-                                ProgressView()
-                                    .controlSize(.small)
-                            }
-                        }
-                        .frame(width: 78, height: 104)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 4)
-                                .stroke(isCurrent ? Color.accentColor : Color.clear, lineWidth: 2.5)
-                        )
-                        .overlay(alignment: .topTrailing) {
-                            if page.isBookmarked {
-                                Image(systemName: "bookmark.fill")
-                                    .font(.caption)
-                                    .foregroundStyle(Color.accentColor)
-                                    .padding(3)
-                            }
-                        }
-                        Text("\(i + 1)")
-                            .font(.caption2)
-                            .foregroundStyle(isCurrent ? Color.accentColor : Color.secondary)
+        VStack(spacing: 0) {
+            // 编辑模式工具条：全选 / 复制 / 删除。
+            if self.editMode {
+                HStack(spacing: 6) {
+                    Button {
+                        self.selection = Set(self.notebook.pages.map { $0.id })
+                    } label: {
+                        Image(systemName: "checkmark.rectangle.stack").font(.caption)
                     }
-                    .contentShape(Rectangle())
-                    .onTapGesture { self.onSelect(i) }
-                    .onLongPressGesture { self.onToggleBookmark(page.id) }
-                    .onAppear {
-                        self.cache.ensure(page: page, notebook: notebook,
-                                          inkStore: self.inkStore,
-                                          documentStore: self.documentStore,
-                                          textStore: self.textStore)
+                    .buttonStyle(.bordered)
+
+                    Button(action: self.onCopy) label: {
+                        Image(systemName: "doc.on.doc").font(.caption)
                     }
+                    .buttonStyle(.bordered)
+                    .disabled(self.selection.isEmpty)
+
+                    Button(role: .destructive, action: self.onDelete) label: {
+                        Image(systemName: "trash").font(.caption)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(self.selection.isEmpty)
                 }
+                .padding(.vertical, 6)
             }
-            .padding(.vertical, 10)
+
+            ScrollView {
+                LazyVStack(spacing: 12) {
+                    ForEach(Array(notebook.pages.enumerated()), id: \.element.id) { i, page in
+                        let isCurrent = i == self.currentIndex
+                        let isSelected = self.selection.contains(page.id)
+                        VStack(spacing: 4) {
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 4)
+                                    .fill(Color.white)
+                                    .shadow(radius: 1)
+                                if let img = self.cache.image(for: page.id) {
+                                    Image(uiImage: img)
+                                        .resizable()
+                                        .scaledToFit()
+                                        .padding(2)
+                                } else {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                }
+                            }
+                            .frame(width: 78, height: 104)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 4)
+                                    .stroke(
+                                        self.editMode
+                                            ? (isSelected ? Color.orange : Color.gray.opacity(0.4))
+                                            : (isCurrent ? Color.accentColor : Color.clear),
+                                        lineWidth: self.editMode ? 3 : 2.5
+                                    )
+                            )
+                            .overlay(alignment: .topLeading) {
+                                if self.editMode {
+                                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                                        .font(.caption)
+                                        .foregroundStyle(isSelected ? Color.orange : Color.gray)
+                                        .padding(2)
+                                }
+                            }
+                            .overlay(alignment: .topTrailing) {
+                                if page.isBookmarked {
+                                    Image(systemName: "bookmark.fill")
+                                        .font(.caption)
+                                        .foregroundStyle(Color.accentColor)
+                                        .padding(3)
+                                }
+                            }
+                            Text("\(i + 1)")
+                                .font(.caption2)
+                                .foregroundStyle(isCurrent ? Color.accentColor : Color.secondary)
+                        }
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            if self.editMode { self.toggle(page.id) } else { self.onSelect(i) }
+                        }
+                        .onLongPressGesture {
+                            if self.editMode { self.toggle(page.id) } else { self.onToggleBookmark(page.id) }
+                        }
+                        .onAppear {
+                            self.cache.ensure(page: page, notebook: notebook,
+                                              inkStore: self.inkStore,
+                                              documentStore: self.documentStore,
+                                              textStore: self.textStore,
+                                              imageStore: self.imageStore)
+                        }
+                    }
+
+                    // 末尾操作：新增页 / 粘贴页。
+                    VStack(spacing: 8) {
+                        Button(action: self.onAddPage) label: {
+                            Label(String(localized: "新增页"), systemImage: "plus.circle")
+                                .font(.caption)
+                        }
+                        .buttonStyle(.bordered)
+                        Button(action: self.onPaste) label: {
+                            Label(String(localized: "粘贴页"), systemImage: "doc.on.clipboard")
+                                .font(.caption)
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(!self.clipboard.hasContent)
+                    }
+                    .padding(.top, 4)
+                }
+                .padding(.vertical, 10)
+            }
+
+            // 底部模式切换按钮。
+            Button {
+                self.editMode.toggle()
+                if !self.editMode { self.selection = [] }
+            } label: {
+                Label(
+                    self.editMode ? String(localized: "完成") : String(localized: "选择页"),
+                    systemImage: self.editMode ? "checkmark.circle.fill" : "square.stack"
+                )
+                .font(.caption)
+            }
+            .buttonStyle(.borderedProminent)
+            .padding(.vertical, 6)
         }
         .background(Color(uiColor: .systemGroupedBackground))
     }

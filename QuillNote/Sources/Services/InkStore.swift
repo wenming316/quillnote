@@ -39,6 +39,28 @@ final class InkStore {
         try? fileManager.removeItem(at: canvasURL(for: pageID))
     }
 
+    /// 读取某页笔迹原始字节（复制页面时用），不存在返回 nil。
+    func rawInkData(pageID: UUID) -> Data? {
+        try? Data(contentsOf: url(for: pageID))
+    }
+
+    /// 写入某页笔迹原始字节（粘贴页面时用）。
+    func writeRawInkData(_ data: Data?, pageID: UUID) {
+        guard let data else { return }
+        try? data.write(to: url(for: pageID), options: .atomic)
+    }
+
+    /// 读取某页画布尺寸原始字节（复制页面时用）。
+    func rawCanvasData(pageID: UUID) -> Data? {
+        try? Data(contentsOf: canvasURL(for: pageID))
+    }
+
+    /// 写入某页画布尺寸原始字节（粘贴页面时用）。
+    func writeRawCanvasData(_ data: Data?, pageID: UUID) {
+        guard let data else { return }
+        try? data.write(to: canvasURL(for: pageID), options: .atomic)
+    }
+
     /// 该页是否有笔迹。
     func hasInk(pageID: UUID) -> Bool {
         fileManager.fileExists(atPath: url(for: pageID).path)

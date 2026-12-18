@@ -25,7 +25,8 @@ enum NotebookExporter {
 
     /// 导出整本到临时目录下的 PDF，返回文件 URL。
     static func export(notebook: Notebook, inkStore: InkStore,
-                       documentStore: DocumentStore, textStore: TextStore? = nil) throws -> URL {
+                       documentStore: DocumentStore, textStore: TextStore? = nil,
+                       imageStore: ImageAnnotationStore? = nil) throws -> URL {
         guard !notebook.pages.isEmpty else { throw ExportError.empty }
 
         let format = UIGraphicsPDFRendererFormat()
@@ -65,7 +66,7 @@ enum NotebookExporter {
                 let composite = compositeImage(
                     for: page, notebook: notebook,
                     inkStore: inkStore, documentStore: documentStore,
-                    textStore: textStore, canvasRect: canvasRect
+                    textStore: textStore, imageStore: imageStore, canvasRect: canvasRect
                 )
 
                 // 3) 关键修复：先合成一张与 PDF 页面等尺寸的「不透明白底整页图」，
@@ -88,12 +89,13 @@ enum NotebookExporter {
     /// 再整体等比缩小，确保缩略图与最终 PDF 视觉一致。
     static func thumbnail(for page: Page, notebook: Notebook, inkStore: InkStore,
                           documentStore: DocumentStore, textStore: TextStore?,
+                          imageStore: ImageAnnotationStore? = nil,
                           maxSide: CGFloat = 180) -> UIImage {
         let canvasSize = inkStore.canvasSize(for: page.id) ?? fallbackCanvas
         let canvasRect = CGRect(origin: .zero, size: canvasSize)
         let full = compositeImage(for: page, notebook: notebook, inkStore: inkStore,
                                   documentStore: documentStore, textStore: textStore,
-                                  canvasRect: canvasRect)
+                                  imageStore: imageStore, canvasRect: canvasRect)
         let s = full.size
         guard s.width > 0, s.height > 0 else { return UIImage() }
         let scale = min(maxSide / s.width, maxSide / s.height)
@@ -109,10 +111,11 @@ enum NotebookExporter {
         }
     }
 
-    /// 合成单页：白底 + 底图/纸型 + 笔迹（笔迹坐标与画布坐标 1:1）。
+    /// 合成单页：白底 + 底图/纸型 + 浮动图片 + 文字 + 笔迹（笔迹坐标与画布坐标 1:1）。
     private static func compositeImage(for page: Page, notebook: Notebook,
                                        inkStore: InkStore, documentStore: DocumentStore,
-                                       textStore: TextStore?, canvasRect: CGRect) -> UIImage {
+                                       textStore: TextStore?, imageStore: ImageAnnotationStore?,
+                                       canvasRect: CGRect) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         format.opaque = true
         format.scale = 2
@@ -135,6 +138,22 @@ enum NotebookExporter {
             case .document, .image:
                 if let bg = documentStore.backgroundImage(for: page) {
                     bg.draw(in: aspectFit(bg.size, in: canvasRect))
+                }
+            }
+
+            // 浮动图片对象：按归一化中心与宽度绘制，支持旋转（在文字/笔迹下层）。
+            if let imageStore {
+                for item in imageStore.items(for: page.id) {
+                    guard let img = imageStore.image(for: item) else { continue }
+                    let dw = max(24, canvasRect.width * CGFloat(item.width))
+                    let dh = max(24, dw * CGFloat(max(0.05, item.aspect)))
+                    let cx = canvasRect.width * CGFloat(item.x)
+                    let cy = canvasRect.height * CGFloat(item.y)
+                    cg.saveGState()
+                    cg.translateBy(x: cx, y: cy)
+                    cg.rotate(by: CGFloat(item.rotation) * CGFloat.pi / 180)
+                    img.draw(in: CGRect(x: -dw / 2, y: -dh / 2, width: dw, height: dh))
+                    cg.restoreGState()
                 }
             }
 
