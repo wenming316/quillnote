@@ -186,6 +186,14 @@ final class DocumentStore {
         return dest
     }
 
+    /// 把「底图+笔迹」合成后的位图作为新底图素材写入 assets，
+    /// 返回相对笔记本目录的路径（assets/xxx.png）。用于"固化"后替换页面素材。
+    func saveFlattenedImage(_ image: UIImage) throws -> String {
+        guard let data = image.pngData() else { throw DocError.badImage }
+        let stored = try writeToAssets(data, ext: "png")
+        return "assets/" + stored.lastPathComponent
+    }
+
     // MARK: - EPUB 导入
 
     /// 导入 epub：经 WebKit 高保真渲染并分页合成 PDF，再走标准 PDF 页管线。

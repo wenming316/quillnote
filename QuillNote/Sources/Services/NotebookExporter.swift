@@ -85,6 +85,19 @@ enum NotebookExporter {
         return url
     }
 
+    /// 固化（图层合并）用：把单页的「白底 + 底图/纸型 + 浮动图片 + 文字 + 笔迹」
+    /// 合成为一张位图，作为新的页面底图。与导出/缩略图走完全相同的合成路径，
+    /// 确保所见即所得。返回的位图长边为逻辑画布尺寸 × 2（高清）。
+    static func flattenedImage(for page: Page, notebook: Notebook, inkStore: InkStore,
+                               documentStore: DocumentStore, textStore: TextStore?,
+                               imageStore: ImageAnnotationStore?) -> UIImage {
+        let canvasSize = inkStore.canvasSize(for: page.id) ?? fallbackCanvas
+        return compositeImage(for: page, notebook: notebook, inkStore: inkStore,
+                              documentStore: documentStore, textStore: textStore,
+                              imageStore: imageStore,
+                              canvasRect: CGRect(origin: .zero, size: canvasSize))
+    }
+
     /// 生成页面缩略图（供左侧缩略栏用）：复用与导出完全相同的合成逻辑，
     /// 再整体等比缩小，确保缩略图与最终 PDF 视觉一致。
     static func thumbnail(for page: Page, notebook: Notebook, inkStore: InkStore,

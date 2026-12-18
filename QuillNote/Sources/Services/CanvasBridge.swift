@@ -165,9 +165,11 @@ final class CanvasBridge: ObservableObject {
         self.currentPageID = nil
     }
 
-    /// 某页被删除时丢弃其历史，避免内存累积（不发布状态）。
+    /// 某页被删除或固化时丢弃其历史，避免撤销残留把旧笔迹重新写回。
+    /// 若丢的是当前页，同步发布一次状态把 canUndo/canRedo 复位。
     func forgetPage(_ pageID: UUID) {
         histories.removeValue(forKey: pageID)
+        if self.currentPageID == pageID { self.publishState(for: pageID) }
     }
 
     /// 幂等发布：避免无变化也触发 SwiftUI 刷新。

@@ -25,6 +25,7 @@ struct EditorView: View {
     @State private var importMessage: String?
     @State private var shareURL: URL?
     @State private var isExporting = false
+    @State private var isFlattening = false
     @State private var isImportingEpub = false
     @StateObject private var bridge = CanvasBridge()
 
@@ -202,12 +203,13 @@ struct EditorView: View {
         }
         // 导出进度遮罩。
         .overlay {
-            if self.isExporting {
+            if self.isExporting || self.isFlattening {
                 ZStack {
                     Color.black.opacity(0.35).ignoresSafeArea()
                     VStack(spacing: 14) {
                         ProgressView()
-                        Text(String(localized: "正在生成 PDF…"))
+                        Text(self.isFlattening ? String(localized: "正在固化标注…")
+                                               : String(localized: "正在生成 PDF…"))
                             .font(.subheadline).foregroundStyle(.primary)
                     }
                     .padding(24)
@@ -263,13 +265,19 @@ struct EditorView: View {
         }
     }
 
-    /// 顶部工具条：横向可滚动，窄屏 iPhone 也能左右滑动访问全部工具，不再被导航栏截断隐藏。
-    /// 用 safeAreaInset(edge: .top) 贴在导航栏下方，iPad 上多余空间自然留白。
+    /// 顶部工具条：单行横向可滚动。窄屏 iPhone 左右滑动访问全部工具，
+    /// 宽屏 iPad 一次显示全部；不再用双行布局，避免占用过多纵向空间或被截断。
+    /// 用 safeAreaInset(edge: .top) 贴在导航栏下方。
     @ViewBuilder
     private func topToolStrip() -> some View {
-        // 双行布局：9 个工具在 iPhone 窄屏也能一次全部显示，无需横向滚动、不被截断。
-        VStack(spacing: 2) {
+        ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 2) {
+                // 固化：把标注烘焙进底图（新旧图层合并），跨终端备份恢复后标注与原文一体化。
+                self.toolButton(icon: "square.and.arrow.down.fill",
+                                label: String(localized: "固化"), prominent: true) {
+                    self.flattenCurrentPage()
+                }
+
                 // 添加：导入文档 / 插入图片 / 图案签名 / 文字 / 导出 PDF
                 Menu {
                     Button { self.showDocumentImporter = true } label: {
@@ -312,8 +320,7 @@ struct EditorView: View {
                                 label: String(localized: "套索"), active: self.lassoActive) {
                     self.toggleLasso()
                 }
-            }
-            HStack(spacing: 2) {
+
                 // 模板：正文纸型 / 版式间距 / 整套模板
                 Menu {
                     Button { self.showTemplatePicker = true } label: {
@@ -343,21 +350,22 @@ struct EditorView: View {
                     self.showPageList = true
                 }
             }
-            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 6)
         }
-        .padding(.horizontal, 6)
         .padding(.vertical, 4)
         .background(.regularMaterial)
     }
 
     private func toolButton(icon: String, label: String, active: Bool = false,
+                            prominent: Bool = false,
                             action: @escaping () -> Void) -> some View {
         Button { action() } label: {
-            self.toolChip(icon: icon, label: label, active: active)
+            self.toolChip(icon: icon, label: label, active: active, prominent: prominent)
         }
     }
 
-    private func toolChip(icon: String, label: String, active: Bool = false) -> some View {
+    private func toolChip(icon: String, label: String, active: Bool = false,
+                          prominent: Bool = false) -> some View {
         VStack(spacing: 3) {
             Image(systemName: icon)
                 .font(.system(size: 18, weight: .medium))
@@ -367,8 +375,9 @@ struct EditorView: View {
         }
         .frame(width: 56)
         .padding(.vertical, 4)
-        .background(active ? Color.accentColor.opacity(0.16) : Color.clear)
-        .foregroundStyle(active ? Color.accentColor : Color.primary)
+        .background(prominent ? Color.accentColor.opacity(0.18)
+                    : (active ? Color.accentColor.opacity(0.16) : Color.clear))
+        .foregroundStyle((prominent || active) ? Color.accentColor : Color.primary)
         .cornerRadius(8)
         .accessibilityLabel(label)
     }
@@ -427,7 +436,8 @@ struct EditorView: View {
                                             musicSpacing: CGFloat(nb.lineSpacing) / 4)
                         } else {
                             AssetPageBackground(page: page, store: self.documentStore)
-                                .id(page.id)
+                                // 固化后 sourceFile 变化 → 强制重建背景，重新加载合成后的新图。
+                                .id("\(page.id.uuidString)-\(page.sourceFile ?? "")")
                         }
                     }
                     .scaleEffect(zoomScale.wrappedValue, anchor: .topLeading)
@@ -864,6 +874,70 @@ struct EditorView: View {
         self.notice = String(localized: "已插入图案或签名，可用套索调整位置")
     }
 
+    /// 固化标注（新旧图层合并）：把当前页的「底图 + 笔迹 + 文字 + 浮动图片」
+    /// 合成为一张位图并替换该页底图，随后清空笔迹/文字/图片三层。
+    /// 结果：标注永久烘焙进原文件，跨终端备份恢复搬运的是一张完整图，
+    /// 标注与原文一体化，彻底不再依赖任何坐标换算。
+    private func flattenCurrentPage() {
+        guard let page = self.currentPage, let nb = self.notebook else { return }
+        // 只读磁盘原始逻辑笔迹即可（导出器就是用它 1:1 对齐底图的），
+        // 不碰 bridge 内存画布，避免销毁期状态写入。
+        let ink = self.inkStore
+        let hasInk = !ink.load(pageID: page.id).strokes.isEmpty
+        let hasText = !self.textStore.items(for: page.id).isEmpty
+        let hasImage = !self.imageStore.items(for: page.id).isEmpty
+        guard hasInk || hasText || hasImage else {
+            self.notice = String(localized: "本页没有需要固化的标注")
+            return
+        }
+
+        self.isFlattening = true
+        // 捕获值快照到后台合成（UIKit 绘图可在后台线程），主线程回写。
+        let docs = self.documentStore
+        let texts = self.textStore
+        let imgs = self.imageStore
+        let cache = self.thumbCache
+        let library = self.library
+        let pageID = page.id
+        DispatchQueue.global(qos: .userInitiated).async {
+            let composite = NotebookExporter.flattenedImage(
+                for: page, notebook: nb, inkStore: ink,
+                documentStore: docs, textStore: texts, imageStore: imgs
+            )
+            let result: Result<String, Error>
+            do { result = .success(try docs.saveFlattenedImage(composite)) }
+            catch { result = .failure(error) }
+
+            DispatchQueue.main.async {
+                self.isFlattening = false
+                switch result {
+                case .failure:
+                    self.notice = String(localized: "固化失败")
+                case .success(let rel):
+                    // 换底图前先把内存画布清空并落盘：否则换页/退出时
+                    // dismantleUIView 会把旧 drawing 回写，重新覆盖出一层笔迹。
+                    self.bridge.commitExternal(PKDrawing())
+                    self.bridge.forgetPage(pageID)  // 清撤销栈，避免撤销把旧笔迹重新写回
+                    ink.remove(pageID: pageID)
+                    texts.remove(pageID: pageID)
+                    imgs.remove(pageID: pageID)
+
+                    var changed = nb
+                    if let idx = changed.pages.firstIndex(where: { $0.id == pageID }) {
+                        changed.pages[idx].kind = .image
+                        changed.pages[idx].sourceFile = rel
+                        changed.pages[idx].sourcePage = nil
+                    }
+                    library.update(changed)
+                    cache.regenerate(page: changed.pages.first { $0.id == pageID } ?? page,
+                                     notebook: changed, inkStore: ink,
+                                     documentStore: docs, textStore: texts, imageStore: imgs)
+                    self.notice = String(localized: "标注已固化到原文件，跨终端恢复将保持一体")
+                }
+            }
+        }
+    }
+
     /// 导出整本为 PDF：后台合成，完成后弹出系统分享面板。
     private func exportPDF() {
         guard let nb = self.notebook, !nb.pages.isEmpty else {
@@ -1199,6 +1273,17 @@ private final class ThumbnailCache: ObservableObject {
     /// 让某页缩略图失效（笔迹改动后调用），下次显示重新生成。
     func invalidate(pageID: UUID) {
         images.removeValue(forKey: pageID)
+    }
+
+    /// 换底图（固化）后强制重新生成该页缩略图：清缓存并绕过 generating 去重。
+    func regenerate(page: Page, notebook: Notebook, inkStore: InkStore,
+                    documentStore: DocumentStore, textStore: TextStore?,
+                    imageStore: ImageAnnotationStore) {
+        generating.remove(page.id)
+        images.removeValue(forKey: page.id)
+        ensure(page: page, notebook: notebook, inkStore: inkStore,
+               documentStore: documentStore, textStore: textStore,
+               imageStore: imageStore)
     }
 
     /// 确保某页缩略图存在；不存在则后台生成后回主线程发布。

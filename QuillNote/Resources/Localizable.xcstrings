@@ -713,6 +713,26 @@
         }
       }
     },
+    "固化": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "固化"
+          }
+        }
+      }
+    },
+    "固化失败": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "固化失败"
+          }
+        }
+      }
+    },
     "图案与签名": {
       "comment": "",
       "localizations": {
@@ -2176,12 +2196,32 @@
         }
       }
     },
+    "本页没有需要固化的标注": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本页没有需要固化的标注"
+          }
+        }
+      }
+    },
     "朱红": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "朱红"
+          }
+        }
+      }
+    },
+    "标注已固化到原文件，跨终端恢复将保持一体": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "标注已固化到原文件，跨终端恢复将保持一体"
           }
         }
       }
@@ -2276,6 +2316,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在回滚…"
+          }
+        }
+      }
+    },
+    "正在固化标注…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在固化标注…"
           }
         }
       }
