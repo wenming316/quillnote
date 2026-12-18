@@ -84,18 +84,23 @@ struct InkCanvasView: UIViewRepresentable {
 
     func updateUIView(_ canvas: PKCanvasView, context: Context) {
         // 跨设备坐标归一化：布局完成后画布尺寸才有效。首次拿到有效尺寸时，把从备份恢复的
-        // 「录制画布坐标系」笔迹一次性映射到当前画布，重新贴合等比铺满的底图；并把撤销
-        // 基线同步为归一化后的 drawing。之后用户保存会写入当前尺寸，下次加载即为同坐标系，
-        // 无需再次变换——因此这是自愈的一次性修正。
-        let targetSize = self.displaySize.width > 4 ? self.displaySize : canvas.bounds.size
+        // 「录制画布坐标系」笔迹一次性映射到当前画布，重新贴合等比铺满的底图。
+        // 关键（v2.32）：归一化后立即用「同一尺寸」把笔迹与画布尺寸配对落盘。旧版本只在
+        // dismantle 时保存，而彼时用的是被污染的 .canvas 尺寸，导致下次打开又错位。
+        let targetSize = canvas.bounds.width > 4 ? canvas.bounds.size : self.displaySize
         if !context.coordinator.didFitDrawing,
            let fit = context.coordinator.loadFitted,
            targetSize.width > 4, targetSize.height > 4 {
             context.coordinator.didFitDrawing = true
             let fitted = fit(self.pageID, targetSize)
-            canvas.drawing = fitted
-            // 撤销基线同步为归一化后的笔迹（不清空该页既有 undo 历史）。
-            self.bridge.attach(canvas, pageID: self.pageID, initial: fitted)
+            // 仅当归一化确实改变了笔迹时才替换/落盘，保证同设备笔记零副作用。
+            if fitted.dataRepresentation() != canvas.drawing.dataRepresentation() {
+                canvas.drawing = fitted
+                // 撤销基线同步为归一化后的笔迹（不清空该页既有 undo 历史）。
+                self.bridge.attach(canvas, pageID: self.pageID, initial: fitted)
+                // 立即配对落盘：归一化后的笔迹 + 当前画布尺寸，自愈污染，杜绝二次错位。
+                context.coordinator.save(fitted, targetSize)
+            }
         }
 
         // 仅在工具配置变化时换笔；绝不在这里回写 drawing（避免覆盖用户笔迹）。

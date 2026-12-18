@@ -29,11 +29,15 @@ final class InkStore {
 
     /// 跨设备兼容加载：把在「录制画布坐标系」里保存的笔迹，等比映射/平移到当前显示画布。
     ///
-    /// 背景原因：PKDrawing 的笔画坐标是绝对值，绑定保存时的画布尺寸（记录于 .canvas）。
-    /// iPad 编辑时画布较大（如 900×1200），备份恢复到 iPhone 后显示画布较小（如 390×550），
-    /// 底图会 scaledToFit 重新铺满，但笔迹仍按原始大坐标 1:1 绘制，于是放大且错位（与正文对不上）。
-    /// 这里按「底图在两画布里 aspectFit 的矩形」建立对应关系，对笔迹施加同一仿射变换，
-    /// 使其在任意屏幕尺寸下都与等比铺满的底图重新对齐。同尺寸（同一设备）时返回原样，零开销。
+    /// 背景原因：PKDrawing 的笔画坐标是绝对值。iPad 编辑时画布较大（如 900×1200），
+    /// 备份恢复到 iPhone 后显示画布较小（如 390×550），底图会 scaledToFit 重新铺满，
+    /// 但笔迹仍按原始大坐标 1:1 绘制，于是放大且错位（与正文对不上）。
+    ///
+    /// v2.32 关键修复：不再依赖 .canvas 记录的「录制尺寸」来判断是否需要变换。
+    /// 原因是旧版本跨设备打开时会把「大坐标笔迹 + 小画布尺寸」配对写回，污染 .canvas，
+    /// 导致 recorded≈displaySize 被误判为同坐标系而跳过归一化（这正是 v2.31 失效的原因）。
+    /// 新的判据只看「笔迹自身的绘制边界」是否显著超出当前画布——这个信号不会被尺寸文件污染。
+    /// 一旦判定为跨设备大坐标笔迹，映射比例从笔迹实际边界 + 底图宽高比推导，无需可信的 .canvas。
     ///
     /// - parameters:
     ///   - displaySize: 当前显示画布尺寸（point）。
@@ -41,37 +45,54 @@ final class InkStore {
     func load(pageID: UUID, displaySize: CGSize, backgroundAspect: CGFloat?) -> PKDrawing {
         let drawing = load(pageID: pageID)
         guard drawing.strokes.count > 0,
-              let recorded = canvasSize(for: pageID),
-              recorded.width > 4, recorded.height > 4,
               displaySize.width > 4, displaySize.height > 4 else {
             return drawing
         }
 
-        let transform: CGAffineTransform
-        if let aspect = backgroundAspect, aspect > 0 {
-            // 文档/图片页：按底图 aspectFit 矩形对应，保证笔迹贴合等比铺满的底图。
-            let unit = CGSize(width: aspect, height: 1) // 只用宽高比，尺寸绝对值无关紧要
-            let srcFit = Self.aspectFitRect(unit, in: recorded)
-            let dstFit = Self.aspectFitRect(unit, in: displaySize)
-            guard srcFit.width > 1, srcFit.height > 1 else { return drawing }
-            let sx = dstFit.width / srcFit.width
-            let sy = dstFit.height / srcFit.height
-            let tx = dstFit.minX - srcFit.minX * sx
-            let ty = dstFit.minY - srcFit.minY * sy
-            transform = CGAffineTransform(a: sx, b: 0, c: 0, d: sy, tx: tx, ty: ty)
-        } else {
-            // 空白页：整块画布等比映射（取宽度比，保持笔画形状不失真），垂直方向居中补偿。
-            let s = displaySize.width / recorded.width
-            let tx: CGFloat = 0
-            let ty = (displaySize.height - recorded.height * s) / 2
-            transform = CGAffineTransform(a: s, b: 0, c: 0, d: s, tx: tx, ty: ty)
+        // 笔迹自身的绘制边界（不被 .canvas 污染的信号）。
+        let inkBounds = drawing.bounds
+        guard inkBounds.width > 1, inkBounds.height > 1 else { return drawing }
+
+        let aspect = backgroundAspect ?? (displaySize.width / displaySize.height)
+        let unit = CGSize(width: aspect > 0 ? aspect : 1, height: 1)
+
+        // 目标：当前画布中底图的 aspectFit 矩形（笔迹应贴合它）。
+        let dstFit = Self.aspectFitRect(unit, in: displaySize)
+        guard dstFit.width > 1, dstFit.height > 1 else { return drawing }
+
+        // 源：尝试用 .canvas 记录的画布推出底图矩形；仅当它明显大于当前画布时才可信
+        // （说明确实是大屏录制、未被小屏覆盖写回）。
+        var srcFit: CGRect? = nil
+        if let recorded = canvasSize(for: pageID),
+           recorded.width > displaySize.width * 1.15 || recorded.height > displaySize.height * 1.15 {
+            srcFit = Self.aspectFitRect(unit, in: recorded)
         }
 
+        // 判定是否需要跨设备归一化：
+        //   A) 有可信的大屏录制尺寸 → 用它推导 srcFit；
+        //   B) 无可信尺寸，但笔迹边界显著超出当前画布 → 从笔迹边界推导 srcFit。
+        // 若两者都不成立，视为同坐标系，返回原样（零开销、旧笔记无副作用）。
+        if srcFit == nil {
+            let overW = inkBounds.maxX > displaySize.width * 1.12 || inkBounds.minX < -displaySize.width * 0.06
+            let overH = inkBounds.maxY > displaySize.height * 1.12 || inkBounds.minY < -displaySize.height * 0.06
+            guard overW || overH else { return drawing }
+            // 用笔迹边界构造源底图矩形：笔迹通常写在页面可视区内，
+            // 以其边界为基准、按底图宽高比扩展成一个完整的 aspectFit 矩形。
+            srcFit = Self.enclosingFitRect(from: inkBounds, aspect: unit.width)
+        }
+        guard let source = srcFit, source.width > 1, source.height > 1 else { return drawing }
+
+        let sx = dstFit.width / source.width
+        let sy = dstFit.height / source.height
+        let tx = dstFit.minX - source.minX * sx
+        let ty = dstFit.minY - source.minY * sy
+
         // 近似单位变换（同设备/同尺寸）时不处理，避免累积浮点误差与无谓重建。
-        if abs(transform.a - 1) < 0.001, abs(transform.d - 1) < 0.001,
-           abs(transform.tx) < 0.5, abs(transform.ty) < 0.5 {
+        if abs(sx - 1) < 0.01, abs(sy - 1) < 0.01,
+           abs(tx) < 1, abs(ty) < 1 {
             return drawing
         }
+        let transform = CGAffineTransform(a: sx, b: 0, c: 0, d: sy, tx: tx, ty: ty)
         // 复用套索的笔迹变换实现：它把变换烘焙进控制点坐标、保持 stroke.transform = .identity，
         // 是本工程已验证的稳定路径（PencilKit 原生 transform 在此前版本会触发渲染崩溃/缩放失效）。
         return LassoService.transform(drawing, indices: Set(0..<drawing.strokes.count), by: transform)
@@ -83,6 +104,14 @@ final class InkStore {
         let scale = min(canvas.width / size.width, canvas.height / size.height)
         let w = size.width * scale, h = size.height * scale
         return CGRect(x: canvas.width / 2 - w / 2, y: canvas.height / 2 - h / 2, width: w, height: h)
+    }
+
+    /// 由笔迹边界构造一个「完整底图矩形」：以边界中心为中心，按 aspect 扩展到至少包住笔迹，
+    /// 用作跨设备映射的源坐标系（因 .canvas 尺寸不可信时的兜底）。
+    private static func enclosingFitRect(from ink: CGRect, aspect: CGFloat) -> CGRect {
+        let w = max(ink.width, ink.height * aspect)
+        let h = w / max(aspect, 0.001)
+        return CGRect(x: ink.midX - w / 2, y: ink.midY - h / 2, width: w, height: h)
     }
 
     /// 保存笔迹，原子写入防损坏。
