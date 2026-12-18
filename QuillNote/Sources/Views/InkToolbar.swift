@@ -11,8 +11,10 @@ struct InkToolbar: View {
     let onClear: () -> Void
 
     var body: some View {
+        // 高度自适应内容：手形/橡皮模式仅一行图标时不再留大片空白，
+        // 书写模式三行也按实际内容撑开；canvas（GeometryReader）随之占满剩余空间。
         ScrollView(.horizontal, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 6) {
                 // 第一行：笔种类 + 操作
                 HStack(spacing: 12) {
                     ForEach(PenConfig.Kind.allCases) { kind in
@@ -125,9 +127,8 @@ struct InkToolbar: View {
                 }
             }
             .padding(.horizontal, 14)
+            .padding(.vertical, 6)
         }
-        .frame(height: 168)
-        .padding(.vertical, 8)
         .background(.regularMaterial)
     }
 }
