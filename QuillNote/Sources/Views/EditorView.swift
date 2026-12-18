@@ -1210,13 +1210,17 @@ private struct ThumbnailSidebar: View {
                     }
                     .buttonStyle(.bordered)
 
-                    Button(action: self.onCopy) label: {
+                    Button {
+                        self.onCopy()
+                    } label: {
                         Image(systemName: "doc.on.doc").font(.caption)
                     }
                     .buttonStyle(.bordered)
                     .disabled(self.selection.isEmpty)
 
-                    Button(role: .destructive, action: self.onDelete) label: {
+                    Button(role: .destructive) {
+                        self.onDelete()
+                    } label: {
                         Image(systemName: "trash").font(.caption)
                     }
                     .buttonStyle(.bordered)
@@ -1293,12 +1297,16 @@ private struct ThumbnailSidebar: View {
 
                     // 末尾操作：新增页 / 粘贴页。
                     VStack(spacing: 8) {
-                        Button(action: self.onAddPage) label: {
+                        Button {
+                            self.onAddPage()
+                        } label: {
                             Label(String(localized: "新增页"), systemImage: "plus.circle")
                                 .font(.caption)
                         }
                         .buttonStyle(.bordered)
-                        Button(action: self.onPaste) label: {
+                        Button {
+                            self.onPaste()
+                        } label: {
                             Label(String(localized: "粘贴页"), systemImage: "doc.on.clipboard")
                                 .font(.caption)
                         }

@@ -146,7 +146,9 @@ private struct ImageAnnotationItemView: View {
                     Button { self.rotate(by: 90) } label: {
                         Image(systemName: "rotate.right").font(.system(size: 15))
                     }
-                    Button(role: .destructive, action: self.onDelete) label: {
+                    Button(role: .destructive) {
+                        self.onDelete()
+                    } label: {
                         Image(systemName: "trash").font(.system(size: 15))
                     }
                 }
