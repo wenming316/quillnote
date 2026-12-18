@@ -226,9 +226,10 @@ struct PenPreset: Codable, Identifiable, Equatable {
     var clampedWidth: CGFloat {
         guard let inkType = ink.inkType else { return max(1, width) }
         let range = inkType.validWidthRange
-        var lo = range.lowerBound
-        if inkType == .monoline { lo = min(lo, 0.25) } // 针管笔允许更细
-        return CGFloat(min(max(width, Double(lo)), Double(range.upperBound)))
+        var lo = Double(range.lowerBound)
+        // 针管笔允许更细（用 rawValue 判断，避免在 iOS16 部署目标下直接引用 iOS17 枚举 case 触发编译错误）。
+        if ink.rawValue == "monoline" { lo = min(lo, 0.25) }
+        return CGFloat(min(max(width, lo), Double(range.upperBound)))
     }
 
     /// 换颜色但保留透明度。
