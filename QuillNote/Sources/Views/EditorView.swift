@@ -542,12 +542,12 @@ struct EditorView: View {
                 Divider()
                 InkToolbar(
                     config: self.$config,
-                    shelf: self.penShelf,
                     canUndo: self.bridge.canUndo,
                     canRedo: self.bridge.canRedo,
                     onUndo: { self.bridge.undo() },
                     onRedo: { self.bridge.redo() },
-                    onClear: { self.bridge.clear() }
+                    onClear: { self.bridge.clear() },
+                    shelf: self.penShelf
                 )
             }
         }

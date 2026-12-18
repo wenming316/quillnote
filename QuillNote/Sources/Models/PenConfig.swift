@@ -214,6 +214,7 @@ struct PenPreset: Codable, Identifiable, Equatable {
         get { Double(color & 0xFF) / 255 }
         set { color = (color & 0xFFFF_FF00) | UInt32((min(max(newValue, 0.1), 1) * 255).rounded()) }
     }
+    var opacityName: String { opacity.formatted(.percent.precision(.fractionLength(0))) }
 
     var uiColor: UIColor {
         UIColor(red: CGFloat(color >> 24 & 0xFF) / 255,

@@ -20,6 +20,7 @@
 		A1000008000000000000008 /* InkCanvasView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000008000000000000008 /* InkCanvasView.swift */; };
 		A1000009000000000000009 /* PaperBackground.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000009000000000000009 /* PaperBackground.swift */; };
 		A100000A000000000000000A /* InkToolbar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000A000000000000000A /* InkToolbar.swift */; };
+		A10000300000000000000030 /* InkSample.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000300000000000000030 /* InkSample.swift */; };
 		A100000B000000000000000B /* EditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000B000000000000000B /* EditorView.swift */; };
 		A1000011000000000000011 /* TextToPDF.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000011000000000000011 /* TextToPDF.swift */; };
 		A1000012000000000000012 /* DocxZipReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000012000000000000012 /* DocxZipReader.swift */; };
@@ -89,6 +90,7 @@
 		A200002D000000000000002D /* LayoutSettingsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LayoutSettingsSheet.swift; sourceTree = "<group>"; };
 		A200002E000000000000002E /* ImageAnnotationStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageAnnotationStore.swift; sourceTree = "<group>"; };
 		A200002F000000000000002F /* ImageOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageOverlayView.swift; sourceTree = "<group>"; };
+		A20000300000000000000030 /* InkSample.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InkSample.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -178,6 +180,7 @@
 				A200002C000000000000002C /* TextOverlayView.swift */,
 				A200002D000000000000002D /* LayoutSettingsSheet.swift */,
 				A200002F000000000000002F /* ImageOverlayView.swift */,
+				A20000300000000000000030 /* InkSample.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -332,6 +335,7 @@
 			A100002D000000000000002D /* LayoutSettingsSheet.swift in Sources */,
 			A100002E000000000000002E /* ImageAnnotationStore.swift in Sources */,
 			A100002F000000000000002F /* ImageOverlayView.swift in Sources */,
+			A10000300000000000000030 /* InkSample.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

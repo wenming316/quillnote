@@ -122,7 +122,3 @@ struct PenSampleView: View {
         }
     }
 }
-
-extension PenPreset {
-    var opacityName: String { opacity.formatted(.percent.precision(.fractionLength(0))) }
-}
