@@ -81,6 +81,7 @@ struct InkCanvasView: UIViewRepresentable {
         canvas.maximumZoomScale = self.zoomEnabled ? 4.0 : 1.0
         coord.lastResetToken = self.resetZoomToken
         coord.lastConfig = self.config
+        coord.lastToolFingerprint = self.config.toolFingerprint()
         // 注入落盘回调：供套索/插入等程序化改动复用同一保存路径（携带可靠尺寸+比例）。
         self.bridge.saveHook = { drawing in coord.save(drawing) }
         // 建立该页撤销基线：加载的笔迹作为起点，不进入撤销栈；历史按 pageID 隔离。
@@ -120,11 +121,14 @@ struct InkCanvasView: UIViewRepresentable {
         coord.loadFitted = self.loadFitted
         if self.displaySize.width > 4 { self.bridge.currentDisplaySize = self.displaySize }
 
-        // 仅在工具配置变化时换笔；绝不在这里回写 drawing（避免覆盖用户笔迹）。
-        if coord.lastConfig != self.config {
+        // 仅在工具配置变化（含笔架上笔的颜色/宽度/笔型变化）时换笔；
+        // 绝不在这里回写 drawing（避免覆盖用户笔迹）。
+        let fingerprint = self.config.toolFingerprint()
+        if coord.lastConfig != self.config || coord.lastToolFingerprint != fingerprint {
             canvas.tool = self.config.makeTool()
-            canvas.drawingPolicy = (self.config.kind == .hand) ? .pencilOnly : .anyInput
+            canvas.drawingPolicy = (self.config.isHand) ? .pencilOnly : .anyInput
             coord.lastConfig = self.config
+            coord.lastToolFingerprint = fingerprint
         }
         // 套索模式切换：禁用/恢复画布交互，避免套索手势与手写冲突。
         if canvas.isUserInteractionEnabled == self.lassoActive {
@@ -173,6 +177,7 @@ struct InkCanvasView: UIViewRepresentable {
         /// 是否已在有效尺寸下还原过笔迹，避免重复还原。
         var didApplyDisplay = false
         var lastConfig: PenConfig?
+        var lastToolFingerprint: String = ""
         var onPageSwipe: ((Int) -> Void)?
         var onInkChanged: ((UUID) -> Void)?
         var onZoom: ((CGFloat, CGPoint) -> Void)?
