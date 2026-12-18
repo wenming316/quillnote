@@ -30,6 +30,11 @@ final class CanvasBridge: ObservableObject {
     /// 当前画布的实时笔迹（套索/插入读取用）。
     var liveDrawing: PKDrawing { self.canvas?.drawing ?? PKDrawing() }
 
+    /// 当前画布的设备显示尺寸（point，来自 GeometryReader，不被 zoom 污染）。
+    /// 供图案/签名插入等需要在「设备坐标系」里定位的程序化改动使用，
+    /// 避免误用逻辑画布尺寸（InkStore.canvasSize 现为设备无关的逻辑尺寸）。
+    var currentDisplaySize: CGSize = .zero
+
     /// 套索连续拖拽开始：记录基线 drawing。
     private var gestureBase: PKDrawing?
     func beginGesture() { self.gestureBase = self.canvas?.drawing }

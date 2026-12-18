@@ -147,11 +147,13 @@ final class ImageAnnotationStore: ObservableObject {
 
 // MARK: - 页面剪贴板（缩略栏多选复制/粘贴）
 
-/// 一页的完整快照：页元信息 + 笔迹 + 画布尺寸 + 文字 + 图片（含二进制）。
+/// 一页的完整快照：页元信息 + 笔迹 + 画布尺寸 + 笔迹坐标系标记 + 文字 + 图片（含二进制）。
 struct PageSnapshot {
     var page: Page
     var inkData: Data?
     var canvasData: Data?
+    /// 笔迹坐标系 schema 标记（新逻辑坐标系），粘贴时必须一并复制避免二次迁移。
+    var inkSchemaData: Data?
     var texts: [TextAnnotation]
     var images: [(annotation: ImageAnnotation, data: Data?)]
 }

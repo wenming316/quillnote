@@ -3,7 +3,19 @@ import UIKit
 import PencilKit
 
 /// 手写笔迹持久化：每页一个 .pencil 文件，存于笔记本目录内。
-/// PencilKit 的 PKDrawing 原生支持 dataRepresentation / init(data:)，跨 iOS16.6 稳定。
+///
+/// v2.43 坐标系重构（跨设备错位根治）：
+/// 旧版把「设备屏幕绝对坐标」直接写盘，iPad 大画布写的笔迹恢复到 iPhone 小画布后
+/// 按比例放大错位；v2.31–2.33 试图在读取时用「笔迹边界 + 溢出阈值」猜测源画布反推，
+/// 判据脆弱、不幂等，反复失效。
+///
+/// 新版改为设备无关的「逻辑坐标系」：
+///  - 文档/图片页以「底图在画布中的 aspectFit 矩形」为锚，把笔迹归一化到固定逻辑画布
+///    （长边 1400，比例 = 底图比例）。底图本身跨设备是同一张图，因此这套坐标恒定。
+///  - 保存：设备坐标 → 逻辑坐标；加载：逻辑坐标 → 当前设备坐标。两个变换严格互逆、幂等。
+///  - 备份里搬运的永远是逻辑坐标，恢复到任何分辨率都按目标设备 fit 矩形精确还原。
+///  - 空白页没有设备无关锚点，保持原有「设备坐标直通」行为，不动它。
+///  - 旧数据一次性迁移：用 .canvas 记录的旧画布尺寸作锚转到逻辑坐标，写 schema 标记避免重复。
 final class InkStore {
     private let fileManager = FileManager.default
     private let directory: URL
@@ -18,7 +30,13 @@ final class InkStore {
         directory.appendingPathComponent(pageID.uuidString + ".pencil")
     }
 
-    /// 读取笔迹；文件不存在或损坏时返回空画布，绝不抛错崩溃。
+    private func metaURL(for pageID: UUID) -> URL {
+        directory.appendingPathComponent(pageID.uuidString + ".inkmeta")
+    }
+
+    // MARK: - 原始读写（磁盘字节，即逻辑坐标）
+
+    /// 读取磁盘原始笔迹（文档/图片页为逻辑坐标，空白页为设备坐标）。绝不抛错崩溃。
     func load(pageID: UUID) -> PKDrawing {
         guard let data = try? Data(contentsOf: url(for: pageID)),
               let drawing = try? PKDrawing(data: data) else {
@@ -27,95 +45,153 @@ final class InkStore {
         return drawing
     }
 
-    /// 跨设备兼容加载：把在「录制画布坐标系」里保存的笔迹，等比映射/平移到当前显示画布。
-    ///
-    /// 背景：PKDrawing 笔画坐标是绝对值。iPad 画布大（如 900×1200），恢复到 iPhone 后
-    /// 画布小（如 390×550），底图会 scaledToFit 重新铺满，但笔迹仍按原始大坐标 1:1 绘制，
-    /// 于是放大且错位。这里把「笔迹的实际绘制边界」等比映射回「当前画布里的底图 fit 矩形」，
-    /// 使其重新贴合正文。
-    ///
-    /// v2.33 关键重写（前几版失效原因）：
-    ///  1) 判定不再信任 .canvas 尺寸——它在旧版跨设备打开时会被「大坐标笔迹 + 小画布」配对污染；
-    ///  2) 判定只看笔迹自身边界是否溢出当前画布，这是不会被污染的信号；
-    ///  3) 源矩形直接取笔迹边界（写满页面的批注，其边界≈当时的底图矩形），不做二次扩展，
-    ///     保证放大 2 倍的笔迹一定被压回当前页面范围；
-    ///  4) 变换比例始终由「笔迹边界 → 当前底图 fit 矩形」推导，几何上必然生效。
-    ///
-    /// - parameters:
-    ///   - displaySize: 当前显示画布尺寸（point，来自 GeometryReader，可靠）。
-    ///   - backgroundAspect: 底图宽高比（w/h）；文档/图片页传实际比例，空白页传 nil。
-    func load(pageID: UUID, displaySize: CGSize, backgroundAspect: CGFloat?) -> PKDrawing {
-        let drawing = load(pageID: pageID)
-        guard drawing.strokes.count > 0,
-              displaySize.width > 4, displaySize.height > 4 else {
-            return drawing
-        }
-
-        // 笔迹实际绘制边界（不被 .canvas 污染的信号）。
-        let ink = drawing.bounds
-        guard ink.width > 1, ink.height > 1 else { return drawing }
-
-        let aspect = backgroundAspect ?? (displaySize.width / displaySize.height)
-        let unit = CGSize(width: aspect > 0 ? aspect : 1, height: 1)
-
-        // 目标：当前画布中底图的 aspectFit 矩形。
-        let dst = Self.aspectFitRect(unit, in: displaySize)
-        guard dst.width > 1, dst.height > 1 else { return drawing }
-
-        // 判定：笔迹边界只要明显超出当前画布（任一方向）就归一化。
-        // 阈值放宽到 2%，确保放大 2 倍、左侧裁切这类错位必定命中。
-        let overflowX = ink.maxX > displaySize.width * 1.02 || ink.minX < -displaySize.width * 0.02
-        let overflowY = ink.maxY > displaySize.height * 1.02 || ink.minY < -displaySize.height * 0.02
-        guard overflowX || overflowY else { return drawing }
-
-        // 源矩形直接用笔迹边界。放大错位时 ink 通常≈整页，映射到 dst 即可压回正文范围。
-        // 为防止极端细长笔迹（只写了一竖）被误放大，取「笔迹边界」与「按底图比例包住笔迹的矩形」
-        // 中更大的那个，保证缩放比例不会 >1（只缩小、不放大小笔迹）。
-        var source = ink
-        let aspectH = ink.width / max(aspect, 0.001)
-        let aspectW = ink.height * aspect
-        let coverW = max(ink.width, aspectW)
-        let coverH = max(ink.height, aspectH)
-        if coverW > source.width || coverH > source.height {
-            source = CGRect(x: ink.midX - coverW / 2, y: ink.midY - coverH / 2,
-                            width: coverW, height: coverH)
-        }
-        guard source.width > 1, source.height > 1 else { return drawing }
-
-        let sx = dst.width / source.width
-        let sy = dst.height / source.height
-        // 只接受缩小（跨设备放大错位场景）；若算出的比例接近或大于 1，说明不是错位，跳过。
-        guard sx < 0.98, sy < 0.98 else { return drawing }
-        let tx = dst.minX - source.minX * sx
-        let ty = dst.minY - source.minY * sy
-
-        let transform = CGAffineTransform(a: sx, b: 0, c: 0, d: sy, tx: tx, ty: ty)
-        // 复用套索的笔迹变换实现（把变换烘焙进控制点、transform 保持 .identity），
-        // 是本工程已验证的稳定路径，避免 PencilKit 原生 transform 的渲染问题。
-        return LassoService.transform(drawing, indices: Set(0..<drawing.strokes.count), by: transform)
+    /// 原子写入磁盘原始字节（迁移内部用）。
+    private func writeRaw(_ drawing: PKDrawing, pageID: UUID) {
+        try? drawing.dataRepresentation().write(to: url(for: pageID), options: .atomic)
     }
 
-    /// 等比适应并居中（与导出器 aspectFit 同规则）。
+    // MARK: - 逻辑坐标系
+
+    /// 逻辑画布长边（point），与 DocumentStore 背景渲染 targetWidth 一致。
+    static let logicalLongSide: CGFloat = 1400
+
+    /// 逻辑画布尺寸：比例取底图比例（文档/图片页），长边锁 logicalLongSide。
+    /// 空白页（aspect=nil）用 A4 比例兜底。
+    static func logicalCanvasSize(backgroundAspect: CGFloat?) -> CGSize {
+        let a = (backgroundAspect != nil && backgroundAspect! > 0.05 && backgroundAspect! < 20)
+            ? backgroundAspect! : (595.0 / 842.0)
+        if a >= 1 {
+            return CGSize(width: logicalLongSide, height: logicalLongSide / a)
+        }
+        return CGSize(width: logicalLongSide * a, height: logicalLongSide)
+    }
+
+    /// 等比适应并居中（与 AssetPageBackground 的 scaledToFit 同规则）。
     private static func aspectFitRect(_ size: CGSize, in canvas: CGSize) -> CGRect {
-        guard size.width > 0, size.height > 0 else { return CGRect(origin: .zero, size: canvas) }
+        guard size.width > 0, size.height > 0, canvas.width > 0, canvas.height > 0 else {
+            return CGRect(origin: .zero, size: canvas)
+        }
         let scale = min(canvas.width / size.width, canvas.height / size.height)
         let w = size.width * scale, h = size.height * scale
         return CGRect(x: canvas.width / 2 - w / 2, y: canvas.height / 2 - h / 2, width: w, height: h)
     }
 
-    /// 保存笔迹，原子写入防损坏。
-    func save(_ drawing: PKDrawing, pageID: UUID) {
-        let data = drawing.dataRepresentation()
-        try? data.write(to: url(for: pageID), options: .atomic)
+    /// 底图在「当前设备画布」中的 aspectFit 矩形 —— 与 AssetPageBackground 完全同规则。
+    private static func fittedRect(backgroundAspect a: CGFloat, in display: CGSize) -> CGRect {
+        aspectFitRect(CGSize(width: a, height: 1), in: display)
     }
 
-    /// 删除某页笔迹。
+    /// 把变换烘焙进控制点（transform 归 .identity），走与套索相同的稳定渲染路径。
+    private static func apply(_ t: CGAffineTransform, to drawing: PKDrawing) -> PKDrawing {
+        guard !drawing.strokes.isEmpty else { return drawing }
+        return LassoService.transform(drawing, indices: Set(0..<drawing.strokes.count), by: t)
+    }
+
+    /// 设备坐标 → 逻辑坐标：把「设备画布里的底图 fit 矩形」映射到「铺满逻辑画布」。
+    private static func toLogical(_ drawing: PKDrawing, displaySize: CGSize,
+                                  backgroundAspect a: CGFloat) -> PKDrawing {
+        let src = fittedRect(backgroundAspect: a, in: displaySize)
+        let dst = CGRect(origin: .zero, size: logicalCanvasSize(backgroundAspect: a))
+        guard src.width > 1, dst.width > 1 else { return drawing }
+        guard displaySize.width > 4, displaySize.height > 4 else { return drawing }
+        let s = dst.width / src.width
+        let t = CGAffineTransform(a: s, b: 0, c: 0, d: s,
+                                  tx: dst.minX - src.minX * s, ty: dst.minY - src.minY * s)
+        return apply(t, to: drawing)
+    }
+
+    /// 逻辑坐标 → 设备坐标：把「铺满逻辑画布」映射回「当前设备画布里的底图 fit 矩形」。
+    /// 与 toLogical 严格互逆。
+    private static func toDevice(_ drawing: PKDrawing, displaySize: CGSize,
+                                 backgroundAspect a: CGFloat) -> PKDrawing {
+        let src = CGRect(origin: .zero, size: logicalCanvasSize(backgroundAspect: a))
+        let dst = fittedRect(backgroundAspect: a, in: displaySize)
+        guard src.width > 1, dst.width > 1 else { return drawing }
+        guard displaySize.width > 4, displaySize.height > 4 else { return drawing }
+        let s = dst.width / src.width
+        let t = CGAffineTransform(a: s, b: 0, c: 0, d: s,
+                                  tx: dst.minX - src.minX * s, ty: dst.minY - src.minY * s)
+        return apply(t, to: drawing)
+    }
+
+    // MARK: - schema 标记（区分旧设备坐标 / 新逻辑坐标）
+
+    private struct InkMeta: Codable { let schema: Int }
+
+    private func hasLogicalSchema(_ pageID: UUID) -> Bool {
+        guard let data = try? Data(contentsOf: metaURL(for: pageID)),
+              let meta = try? JSONDecoder().decode(InkMeta.self, from: data) else { return false }
+        return meta.schema >= 2
+    }
+
+    private func markLogicalSchema(_ pageID: UUID) {
+        guard let data = try? JSONEncoder().encode(InkMeta(schema: 2)) else { return }
+        try? data.write(to: metaURL(for: pageID), options: .atomic)
+    }
+
+    /// 页面复制/粘贴时携带 schema 标记数据（保证粘贴页不被二次迁移）。
+    func schemaMarkData(pageID: UUID) -> Data? {
+        try? Data(contentsOf: metaURL(for: pageID))
+    }
+
+    func writeSchemaMark(_ data: Data?, pageID: UUID) {
+        guard let data else { return }
+        try? data.write(to: metaURL(for: pageID), options: .atomic)
+    }
+
+    // MARK: - 保存 / 加载（编辑器调用）
+
+    /// 兼容旧调用：原样写入（空白页直通使用）。
+    func save(_ drawing: PKDrawing, pageID: UUID) {
+        writeRaw(drawing, pageID: pageID)
+    }
+
+    /// 编辑器保存：把当前设备坐标笔迹归一化为逻辑坐标写盘（文档/图片页）。
+    /// 空白页（aspect=nil）直通，保持原有行为。
+    func save(_ drawing: PKDrawing, pageID: UUID, displaySize: CGSize,
+              backgroundAspect: CGFloat?) {
+        guard let a = backgroundAspect, a > 0, displaySize.width > 4, displaySize.height > 4 else {
+            writeRaw(drawing, pageID: pageID)
+            saveCanvasSize(displaySize, pageID: pageID)
+            return
+        }
+        let logical = Self.toLogical(drawing, displaySize: displaySize, backgroundAspect: a)
+        writeRaw(logical, pageID: pageID)
+        markLogicalSchema(pageID)
+        // 逻辑画布尺寸供导出器 1:1 复刻布局、精确对齐笔迹与底图。
+        saveCanvasSize(Self.logicalCanvasSize(backgroundAspect: a), pageID: pageID)
+    }
+
+    /// 编辑器加载：读逻辑坐标笔迹，映射回当前设备画布坐标系。
+    /// 含旧数据一次性迁移（用 .canvas 记录的旧画布尺寸作锚）。
+    func load(pageID: UUID, displaySize: CGSize, backgroundAspect: CGFloat?) -> PKDrawing {
+        var logical = load(pageID: pageID)
+        // 空白页无设备无关锚点：直通，行为不变。
+        guard let a = backgroundAspect, a > 0 else { return logical }
+
+        // 旧格式（设备坐标）一次性迁移到逻辑坐标。
+        if !logical.strokes.isEmpty && !hasLogicalSchema(pageID) {
+            let oldDisplay = canvasSize(for: pageID) ?? logical.bounds.size
+            if oldDisplay.width > 4, oldDisplay.height > 4 {
+                logical = Self.toLogical(logical, displaySize: oldDisplay, backgroundAspect: a)
+                writeRaw(logical, pageID: pageID)
+            }
+            markLogicalSchema(pageID)
+            saveCanvasSize(Self.logicalCanvasSize(backgroundAspect: a), pageID: pageID)
+        }
+
+        guard displaySize.width > 4, displaySize.height > 4 else { return logical }
+        return Self.toDevice(logical, displaySize: displaySize, backgroundAspect: a)
+    }
+
+    /// 删除某页笔迹及配套文件。
     func remove(pageID: UUID) {
         try? fileManager.removeItem(at: url(for: pageID))
         try? fileManager.removeItem(at: canvasURL(for: pageID))
+        try? fileManager.removeItem(at: metaURL(for: pageID))
     }
 
-    /// 读取某页笔迹原始字节（复制页面时用），不存在返回 nil。
+    /// 读取某页笔迹原始字节（复制页面时用）。
     func rawInkData(pageID: UUID) -> Data? {
         try? Data(contentsOf: url(for: pageID))
     }
@@ -150,7 +226,7 @@ final class InkStore {
         directory.appendingPathComponent(pageID.uuidString + ".canvas")
     }
 
-    /// 记录该页编辑时的画布逻辑尺寸（point），供导出时复刻布局、精确对齐笔迹与底图。
+    /// 记录该页画布逻辑尺寸（point）。文档/图片页存逻辑画布尺寸；空白页存设备尺寸。
     func saveCanvasSize(_ size: CGSize, pageID: UUID) {
         guard size.width > 0, size.height > 0 else { return }
         let box = CanvasSize(w: Double(size.width), h: Double(size.height))

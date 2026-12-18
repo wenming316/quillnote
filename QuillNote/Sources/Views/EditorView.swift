@@ -437,19 +437,22 @@ struct EditorView: View {
                         config: self.config,
                         bridge: self.bridge,
                         displaySize: canvasGeo.size,
+                        backgroundAspect: bgAspect,
                         // 纯文件 IO 闭包：只捕获局部 ink 快照，绝不捕获 self。
                         // 该闭包会在视图销毁（返回/换页）时由 dismantleUIView 调用。
-                        onSave: { drawing, pageID, size in
-                            ink.save(drawing, pageID: pageID)
-                            ink.saveCanvasSize(size, pageID: pageID)
+                        // displaySize 来自 GeometryReader（可靠），用于把设备坐标笔迹
+                        // 归一化为设备无关的逻辑坐标，备份/恢复跨分辨率恒定。
+                        onSave: { drawing, pageID, displaySize, aspect in
+                            ink.save(drawing, pageID: pageID,
+                                     displaySize: displaySize, backgroundAspect: aspect)
                         },
                         load: { pageID in
                             ink.load(pageID: pageID)
                         },
-                        // 跨设备归一化：拿到布局后的真实画布尺寸，一次性把笔迹贴合到底图。
-                        loadFitted: { pageID, displaySize in
+                        // 完整还原：每次从磁盘逻辑坐标重新映射到当前设备画布，幂等不叠加。
+                        loadFitted: { pageID, displaySize, aspect in
                             ink.load(pageID: pageID, displaySize: displaySize,
-                                     backgroundAspect: bgAspect)
+                                     backgroundAspect: aspect)
                         },
                         // 缩略图失效只在编辑期（笔画变化）触发，销毁期绝不执行。
                         onInkChanged: { pageID in
@@ -725,6 +728,7 @@ struct EditorView: View {
                 page: page,
                 inkData: ink.rawInkData(pageID: page.id),
                 canvasData: ink.rawCanvasData(pageID: page.id),
+                inkSchemaData: ink.schemaMarkData(pageID: page.id),
                 texts: texts.items(for: page.id),
                 images: imgs
             )
@@ -794,9 +798,10 @@ struct EditorView: View {
             page.id = newID
             page.isBookmarked = false
 
-            // 笔迹与画布尺寸按新 id 落盘。
+            // 笔迹与画布尺寸按新 id 落盘；坐标系标记一并复制，避免粘贴页被二次迁移。
             ink.writeRawInkData(snap.inkData, pageID: newID)
             ink.writeRawCanvasData(snap.canvasData, pageID: newID)
+            ink.writeSchemaMark(snap.inkSchemaData, pageID: newID)
 
             // 文档/整页图片素材：复用原文件（相对路径不变，只读共享，删除页不会删素材）。
             // 文字对象：复制并改挂新页 id。
@@ -831,7 +836,10 @@ struct EditorView: View {
     private func insertSticker(_ source: PKDrawing, sourceSize: CGFloat) {
         guard !source.strokes.isEmpty else { return }
         let base = self.bridge.liveDrawing
-        let canvasSize = self.inkStore.canvasSize(for: self.currentPage?.id ?? UUID()) ?? CGSize(width: 800, height: 1100)
+        // 用当前设备显示尺寸定位（与 liveDrawing 同坐标系），不用逻辑画布尺寸。
+        let canvasSize: CGSize = self.bridge.currentDisplaySize.width > 4
+            ? self.bridge.currentDisplaySize
+            : CGSize(width: 800, height: 1100)
 
         // 用真实渲染包围盒定尺寸与中心（旧逻辑按 sourceSize=220 + 固定平移，签名会偏左且过大）。
         let box = source.bounds
