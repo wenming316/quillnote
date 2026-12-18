@@ -88,13 +88,16 @@ struct PenConfig: Equatable {
     var uiColor: UIColor { UIColor(hex: colorHex) ?? .black }
 
     /// 根据配置构造 PencilKit 工具。
-    /// 返回 nil 表示手形浏览态：画布不绘制，手指触摸交给 UIScrollView 滚动/翻页。
-    func makeTool() -> PKTool? {
-        // 手形：无工具 → 不产生笔迹，手指划动仅用于滚动/平移/翻页。
-        if kind == .hand { return nil }
+    /// 手形浏览态的"不绘制"由画布 drawingPolicy = .pencilOnly 控制（见 InkCanvasView），
+    /// 这里仍返回常规笔工具：手指不画，Apple Pencil 拿起即可直接书写。
+    func makeTool() -> PKTool {
         // 橡皮：bitmap 只擦除笔尖触碰到的部分（vector 会整条擦掉，已弃用）。
         if kind == .eraser {
             return PKEraserTool(.bitmap)
+        }
+        // 手形：返回默认钢笔；手指不绘制由 drawingPolicy 保证，Pencil 可直接写。
+        if kind == .hand {
+            return PKInkingTool(.pen, color: uiColor, width: max(1, width * nib.widthFactor))
         }
 
         // 基础宽度 = 用户档位 × 笔锋倍率

@@ -36,7 +36,9 @@ struct InkCanvasView: UIViewRepresentable {
         // 从磁盘加载本页笔迹——以 pageID 为准，不依赖外部 @State。
         let initial = self.load(self.pageID)
         canvas.drawing = initial
-        canvas.drawingPolicy = .anyInput
+        // 手形浏览态：.pencilOnly 让手指触摸不产生笔迹，仅用于滚动/平移/翻页；
+        // Apple Pencil 仍可直接书写。书写工具态：.anyInput 手指与 Pencil 均可写。
+        canvas.drawingPolicy = (self.config.kind == .hand) ? .pencilOnly : .anyInput
         canvas.backgroundColor = .clear
         canvas.isOpaque = false
         canvas.tool = self.config.makeTool()
@@ -77,6 +79,8 @@ struct InkCanvasView: UIViewRepresentable {
         // 仅在工具配置变化时换笔；绝不在这里回写 drawing（避免覆盖用户笔迹）。
         if context.coordinator.lastConfig != self.config {
             canvas.tool = self.config.makeTool()
+            // 手形↔书写切换时同步绘制策略：手形态手指不画，书写态手指可画。
+            canvas.drawingPolicy = (self.config.kind == .hand) ? .pencilOnly : .anyInput
             context.coordinator.lastConfig = self.config
         }
         // 套索模式切换：禁用/恢复画布交互，避免套索手势与手写冲突。
