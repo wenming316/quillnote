@@ -3159,6 +3159,17 @@
           }
         }
       }
+    },
+    "手形": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手形"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

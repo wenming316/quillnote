@@ -68,6 +68,8 @@ struct InkCanvasView: UIViewRepresentable {
         context.coordinator.onPageSwipe = self.onPageSwipe
         context.coordinator.onInkChanged = self.onInkChanged
         context.coordinator.onZoom = self.onZoom
+        // 手形模式：单指即可触发翻页手势（此时画布不绘制，无冲突）；书写模式仍要求双指。
+        context.coordinator.handMode = (self.config.kind == .hand)
         return canvas
     }
 
@@ -89,6 +91,7 @@ struct InkCanvasView: UIViewRepresentable {
         context.coordinator.onPageSwipe = self.onPageSwipe
         context.coordinator.onInkChanged = self.onInkChanged
         context.coordinator.onZoom = self.onZoom
+        context.coordinator.handMode = (self.config.kind == .hand)
     }
 
     /// 视图销毁（退出编辑器 / 换页）时强制保存最终笔迹 —— 防丢失核心。
@@ -118,6 +121,8 @@ struct InkCanvasView: UIViewRepresentable {
         var onInkChanged: ((UUID) -> Void)?
         var onZoom: ((CGFloat, CGPoint) -> Void)?
         var lastResetToken: Int = 0
+        /// 手形浏览模式：单指滑动画布不绘制，可用于翻页/平移；书写模式要求双指翻页。
+        var handMode: Bool = false
 
         init(pageID: UUID, bridge: CanvasBridge, save: @escaping (PKDrawing, CGSize) -> Void) {
             self.pageID = pageID
@@ -168,9 +173,12 @@ struct InkCanvasView: UIViewRepresentable {
             true
         }
 
-        /// 仅双指触点才启动翻页手势；单指交给 PencilKit 手写。
+        /// 翻页手势的启动条件：
+        /// - 书写模式：仅双指（单指交给 PencilKit 手写）。
+        /// - 手形模式：单指即可（此时画布无工具、不绘制，单指用于翻页/平移）。
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
             guard gestureRecognizer is UIPanGestureRecognizer else { return true }
+            if self.handMode { return true }
             return gestureRecognizer.numberOfTouches >= 2
         }
 

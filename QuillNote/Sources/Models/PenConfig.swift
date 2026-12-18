@@ -7,6 +7,7 @@ import PencilKit
 struct PenConfig: Equatable {
     // 笔类别
     enum Kind: String, CaseIterable, Identifiable {
+        case hand     // 手形：浏览/翻页/移动页面，不绘制（默认）
         case pencil   // 铅笔
         case pen      // 钢笔
         case brush    // 毛笔
@@ -16,6 +17,7 @@ struct PenConfig: Equatable {
         var id: String { rawValue }
         var displayName: String {
             switch self {
+            case .hand:   return String(localized: "手形")
             case .pencil: return String(localized: "铅笔")
             case .pen:    return String(localized: "钢笔")
             case .brush:  return String(localized: "毛笔")
@@ -25,6 +27,7 @@ struct PenConfig: Equatable {
         }
         var symbol: String {
             switch self {
+            case .hand:   return "hand"
             case .pencil: return "pencil"
             case .pen:    return "pencil.tip"      // pen.nib 是 iOS17 符号，16.6 上为空白
             case .brush:  return "paintbrush"
@@ -73,7 +76,8 @@ struct PenConfig: Equatable {
         }
     }
 
-    var kind: Kind = .pen
+    // 默认手形浏览态：打开笔记不绘制，手指仅用于翻页/移动整页，避免误画。
+    var kind: Kind = .hand
     var nib: Nib = .medium
     var pressure: Pressure = .on
     /// 十六进制颜色，如 "#1C1C1E"。
@@ -84,9 +88,13 @@ struct PenConfig: Equatable {
     var uiColor: UIColor { UIColor(hex: colorHex) ?? .black }
 
     /// 根据配置构造 PencilKit 工具。
-    func makeTool() -> PKTool {
+    /// 返回 nil 表示手形浏览态：画布不绘制，手指触摸交给 UIScrollView 滚动/翻页。
+    func makeTool() -> PKTool? {
+        // 手形：无工具 → 不产生笔迹，手指划动仅用于滚动/平移/翻页。
+        if kind == .hand { return nil }
+        // 橡皮：bitmap 只擦除笔尖触碰到的部分（vector 会整条擦掉，已弃用）。
         if kind == .eraser {
-            return PKEraserTool(.vector)
+            return PKEraserTool(.bitmap)
         }
 
         // 基础宽度 = 用户档位 × 笔锋倍率

@@ -49,8 +49,8 @@ struct InkToolbar: View {
                     .accessibilityLabel(String(localized: "清空本页"))
                 }
 
-                // 第二行：笔锋 + 压感（仅书写类工具）
-                if self.config.kind != .eraser {
+                // 第二行：笔锋 + 压感（仅书写类工具；手形/橡皮不显示）
+                if self.config.kind != .eraser && self.config.kind != .hand {
                     HStack(spacing: 12) {
                         Text(String(localized: "笔锋")).font(.caption).foregroundStyle(.secondary)
                         ForEach(PenConfig.Nib.allCases) { nib in
@@ -84,8 +84,8 @@ struct InkToolbar: View {
                     }
                 }
 
-                // 第三行：颜色 + 粗细（仅书写类工具）
-                if self.config.kind != .eraser {
+                // 第三行：颜色 + 粗细（仅书写类工具；手形/橡皮不显示）
+                if self.config.kind != .eraser && self.config.kind != .hand {
                     HStack(spacing: 12) {
                         ForEach(InkPalette.colors) { item in
                             Button {
