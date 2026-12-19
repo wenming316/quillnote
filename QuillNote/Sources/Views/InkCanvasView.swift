@@ -69,6 +69,8 @@ struct InkCanvasView: UIViewRepresentable {
         canvas.drawingPolicy = (self.config.kind == .hand) ? .pencilOnly : .anyInput
         canvas.backgroundColor = .clear
         canvas.isOpaque = false
+        // 显式裁剪：放大后 UIScrollView 内容不得溢出画布区域，避免覆盖/拦截左侧缩略栏的触摸。
+        canvas.clipsToBounds = true
         canvas.tool = self.config.makeTool()
         canvas.delegate = context.coordinator
         canvas.alwaysBounceVertical = false

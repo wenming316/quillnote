@@ -9,7 +9,7 @@ enum AppVersion {
     /// 主版本。
     static let major = 2
     /// 次版本（百分位，00–99）。
-    static let minor = 85
+    static let minor = 86
 
     /// 完整版本号，如 "1.00"。
     static let number: String = String(format: "%d.%02d", major, minor)
@@ -28,6 +28,10 @@ struct AppRelease: Identifiable {
 /// 每条只列该版本新增的主要功能与关键变化。
 enum ReleaseHistory {
     static let items: [AppRelease] = [
+        AppRelease(version: "2.86", highlights: [
+            "修复文档页面放大后左侧缩略栏无法滚动、无法点击定位的问题",
+            "缩略栏始终保持在画布之上，背景层不再参与触摸命中，画布显式裁剪"
+        ]),
         AppRelease(version: "2.85", highlights: [
             "缩略栏进入「选择页」后，可将所选页面按顺序导出为一个 PDF 文件",
             "点击界面上的版本号，可进入版本历史查看各版本新增功能与变化"

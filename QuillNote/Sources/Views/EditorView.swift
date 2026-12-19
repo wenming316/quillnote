@@ -421,6 +421,8 @@ struct EditorView: View {
                     onPaste: { self.pastePages(after: nb.pages.count - 1, in: nb) }
                 )
                 .frame(width: 96)
+                // 缩略栏始终位于画布之上：即使放大后的装饰层出现视觉溢出，也不能盖住缩略栏。
+                .zIndex(1)
                 .transition(.move(edge: .leading))
             }
 
@@ -442,6 +444,8 @@ struct EditorView: View {
                                 .id("\(page.id.uuidString)-\(page.sourceFile ?? "")")
                         }
                     }
+                    // 纯装饰背景不参与触摸命中；放大后即使图层有视觉溢出，也绝不会抢走缩略栏的点击/滑动。
+                    .allowsHitTesting(false)
                     .scaleEffect(zoomScale.wrappedValue, anchor: .topLeading)
                     .offset(x: zoomOrigin.wrappedValue.x, y: zoomOrigin.wrappedValue.y)
                     InkCanvasView(
