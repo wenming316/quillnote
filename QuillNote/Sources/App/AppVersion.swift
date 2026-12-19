@@ -9,7 +9,7 @@ enum AppVersion {
     /// 主版本。
     static let major = 2
     /// 次版本（百分位，00–99）。
-    static let minor = 97
+    static let minor = 98
 
     /// 完整版本号，如 "1.00"。
     static let number: String = String(format: "%d.%02d", major, minor)
@@ -28,6 +28,10 @@ struct AppRelease: Identifiable {
 /// 每条只列该版本新增的主要功能与关键变化。
 enum ReleaseHistory {
     static let items: [AppRelease] = [
+        AppRelease(version: "2.98", highlights: [
+            "修复自签证书 / 内网 IP / 非标端口 HTTPS 被 iOS ATS 在底层拦截导致 -1200 SSL 错误的问题",
+            "Info.plist 增加 ATS 例外，Safari 可连通的 WebDAV 地址现在也可在 App 内连接"
+        ]),
         AppRelease(version: "2.97", highlights: [
             "修复证书指纹固定地址连接失败时显示系统通用 SSL 错误的问题，改为明确的中文提示与解决步骤",
             "已固定指纹的地址出现 SSL/证书校验类错误（含 -1200）统一判定为证书不匹配并给出处理指引"
