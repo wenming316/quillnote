@@ -25,21 +25,47 @@ struct WebDAVClient: Sendable {
         allowSelfSigned ? Self.permissiveSession : Self.strictSession
     }
 
-    /// 统一包装请求：若委托标记了“证书指纹不匹配”，转成可读中文错误。
+    /// 统一包装请求：把底层 SSL / 取消质询错误映射为可读的中文提示。
     private func performData(_ request: URLRequest) async throws -> (Data, URLResponse) {
         do { return try await session.data(for: request) }
-        catch {
-            if CertificatePinStore.consumeRejection() != nil { throw WebDAVError.pinMismatch }
-            throw error
-        }
+        catch { throw Self.mapError(error, baseURL: baseURL) }
     }
 
     private func performUpload(_ request: URLRequest, from data: Data) async throws -> (Data, URLResponse) {
         do { return try await session.upload(for: request, from: data) }
-        catch {
-            if CertificatePinStore.consumeRejection() != nil { throw WebDAVError.pinMismatch }
-            throw error
+        catch { throw Self.mapError(error, baseURL: baseURL) }
+    }
+
+    /// 错误映射：
+    /// 1) 委托明确标记“指纹不匹配”（且地址匹配）→ 中文提示；
+    /// 2) 兜底：该地址已固定指纹，却出现安全连接类错误（如系统 SSL 文案 -1200），
+    ///    说明证书校验未通过，同样给中文提示，避免露出系统通用文案误导用户。
+    private static func mapError(_ error: Error, baseURL: URL) -> Error {
+        let key = CertificatePinStore.key(from: baseURL)
+        if let rejected = CertificatePinStore.consumeRejection(), rejected == key {
+            return WebDAVError.pinMismatch
         }
+        if let key = key, CertificatePinStore.isPinned(key), isSecurityError(error) {
+            return WebDAVError.pinMismatch
+        }
+        return error
+    }
+
+    /// NSURLError 里与安全连接 / 证书相关的错误码。
+    private static func isSecurityError(_ error: Error) -> Bool {
+        let ns = error as NSError
+        guard ns.domain == NSURLErrorDomain else { return false }
+        let securityCodes = [
+            NSURLErrorSecureConnectionFailed,          // -1200，iOS 中文即“发生了 SSL 错误…”
+            NSURLErrorServerCertificateHasBadDate,     // -1201
+            NSURLErrorServerCertificateUntrusted,      // -1202
+            NSURLErrorServerCertificateHasUnknownRoot, // -1203
+            NSURLErrorServerCertificateNotYetValid,    // -1204
+            NSURLErrorClientCertificateRejected,       // -1205
+            NSURLErrorClientCertificateRequired,       // -1206
+            NSURLErrorCancelled                        // -999，取消 serverTrust 质询
+        ]
+        return securityCodes.contains(ns.code)
     }
 
     enum WebDAVError: LocalizedError {
@@ -57,7 +83,7 @@ struct WebDAVClient: Sendable {
             case .status(let code): return String(format: String(localized: "WebDAV 请求失败（HTTP %d）"), code)
             case .noData: return String(localized: "服务器未返回数据")
             case .invalidXML: return String(localized: "无法解析服务器返回")
-            case .pinMismatch: return String(localized: "服务器证书指纹与已固定的不一致，连接已被阻止；请确认证书是否已更换，或取消该地址的证书固定")
+            case .pinMismatch: return String(localized: "证书校验未通过：该地址服务器的证书与已固定的指纹不一致，连接已阻止。若服务器证书已更换，请到「备份与恢复 → 证书指纹固定」删除该地址的旧指纹后重新固定；或移除该地址的证书固定后再连接。")
             }
         }
     }
