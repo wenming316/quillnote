@@ -22,12 +22,20 @@ struct BackupView: View {
     @State private var confirmingRollback: String?
     @State private var confirmingDeleteBackup: WebDAVClient.RemoteFile?
     @State private var confirmingDeleteSnapshot: String?
+    @State private var pinRecords: [CertificatePinStore.CertPin] = []
 
     private let keychainService = "QuillNote.NASBackup"
+
+    /// 当前填写地址归一化后的 host:port 键。
+    private var currentPinKey: String? {
+        guard let url = URL(string: serverURL) else { return nil }
+        return CertificatePinStore.key(from: url)
+    }
 
     var body: some View {
         Form {
             serverSection
+            pinSection
             connectionSection
             backupSection
             if !remoteFiles.isEmpty { remoteSection }
@@ -104,7 +112,7 @@ struct BackupView: View {
         } message: {
             Text(String(localized: "删除后无法再回滚到该快照，确定删除？"))
         }
-        .onAppear { loadPassword(); reloadSnapshots() }
+        .onAppear { loadPassword(); reloadSnapshots(); reloadPins() }
         .disabled(busy)
     }
 
@@ -137,6 +145,62 @@ struct BackupView: View {
                     .font(.subheadline)
             }
             Toggle(String(localized: "信任自签 HTTPS 证书"), isOn: $allowSelfSigned)
+        }
+    }
+
+    @ViewBuilder
+    private var pinSection: some View {
+        Section {
+            if let key = currentPinKey {
+                let pinned = CertificatePinStore.pins(for: key)
+                if pinned.isEmpty {
+                    Text(String(format: String(localized: "当前地址 %@ 尚未固定证书指纹"), key))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Label {
+                        Text(String(format: String(localized: "已固定 %d 个证书指纹"), pinned.count))
+                    } icon: {
+                        Image(systemName: "checkmark.shield.fill").foregroundStyle(.green)
+                    }
+                    .font(.subheadline)
+                    ForEach(pinned, id: \.self) { fp in
+                        HStack {
+                            Text(fp).font(.caption2).monospaced().lineLimit(1)
+                            Spacer()
+                            Button(role: .destructive) { removePin(key: key, sha256: fp) } label: {
+                                Image(systemName: "trash").font(.caption)
+                            }
+                            .buttonStyle(.borderless)
+                        }
+                    }
+                }
+
+                Button {
+                    captureAndPin(key: key)
+                } label: {
+                    Label(String(localized: "固定当前服务器证书指纹"), systemImage: "lock.badge.plus")
+                }
+            } else {
+                Text(String(localized: "请填写有效的 https 地址后可固定证书指纹"))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            if !pinRecords.isEmpty {
+                NavigationLink {
+                    PinRecordsView(records: pinRecords) { key, fp in
+                        self.removePin(key: key, sha256: fp)
+                        self.pinRecords = CertificatePinStore.all
+                    }
+                } label: {
+                    Label(String(format: String(localized: "管理已固定地址（%d）"), pinRecords.count),
+                          systemImage: "list.bullet.rectangle")
+                }
+            }
+        } header: {
+            Text(String(localized: "证书指纹固定（按地址）"))
+        } footer: {
+            Text(String(localized: "固定后该地址只信任指纹匹配的证书，指纹不匹配会拒绝连接；更换服务器地址需重新固定。未固定的地址仍按上方“信任自签 HTTPS 证书”开关或系统默认校验处理。"))
         }
     }
 
@@ -363,6 +427,46 @@ struct BackupView: View {
     /// 重新读取本地快照列表。
     private func reloadSnapshots() {
         localSnapshots = BackupService.localSnapshots(root: library.storageRoot)
+    }
+
+    /// 重新读取已固定的证书指纹记录。
+    private func reloadPins() {
+        pinRecords = CertificatePinStore.all
+    }
+
+    /// 抓取当前服务器证书并把指纹固定到该地址。抓取时临时放行 serverTrust 以读取证书，
+    /// 但只取指纹、绝不建立信任，也不发送密码。
+    private func captureAndPin(key: String) {
+        guard let url = URL(string: serverURL), CertificatePinStore.key(from: url) != nil else {
+            message = String(localized: "请填写有效的 https 服务器地址")
+            return
+        }
+        savePassword()
+        busy = true
+        busyText = String(localized: "正在读取服务器证书…")
+        Task {
+            defer { busy = false }
+            do {
+                let fp = try await CertificatePinStore.captureFingerprint(url: url)
+                CertificatePinStore.add(key: key, sha256: fp, label: serverURL)
+                await MainActor.run {
+                    self.reloadPins()
+                    self.message = String(format: String(localized: "已固定证书指纹：%@"), CertificatePinStore.short(fp))
+                }
+            } catch {
+                self.message = error.localizedDescription
+            }
+        }
+    }
+
+    /// 移除某地址的一条证书指纹。
+    private func removePin(key: String, sha256: String) {
+        CertificatePinStore.remove(key: key, sha256: sha256)
+        if CertificatePinStore.pins(for: key).isEmpty {
+            CertificatePinStore.remove(key: key)
+        }
+        reloadPins()
+        message = String(localized: "已移除该证书指纹")
     }
 
     /// 删除一个云端备份。

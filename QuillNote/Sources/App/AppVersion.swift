@@ -9,7 +9,7 @@ enum AppVersion {
     /// 主版本。
     static let major = 2
     /// 次版本（百分位，00–99）。
-    static let minor = 86
+    static let minor = 96
 
     /// 完整版本号，如 "1.00"。
     static let number: String = String(format: "%d.%02d", major, minor)
@@ -28,6 +28,11 @@ struct AppRelease: Identifiable {
 /// 每条只列该版本新增的主要功能与关键变化。
 enum ReleaseHistory {
     static let items: [AppRelease] = [
+        AppRelease(version: "2.96", highlights: [
+            "NAS 备份新增「按服务器地址固定证书指纹」：每个地址(host:port)可记录服务器证书的 SHA-256 指纹",
+            "固定后仅信任指纹匹配的证书，指纹不符即拒绝连接；换地址需重新固定，不受旧地址影响",
+            "TLS 质询按地址校验证书链，未固定地址仍沿用自签开关/系统默认校验；不匹配给出明确中文提示"
+        ]),
         AppRelease(version: "2.86", highlights: [
             "修复文档页面放大后左侧缩略栏无法滚动、无法点击定位的问题",
             "缩略栏始终保持在画布之上，背景层不再参与触摸命中，画布显式裁剪"

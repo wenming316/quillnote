@@ -10,14 +10,36 @@ struct WebDAVClient: Sendable {
     /// 自建 NAS 自签证书放行开关。默认 false 走系统校验；开启后对 serverTrust 质询放行。
     let allowSelfSigned: Bool
 
-    /// 信任自签证书的共享会话（单例，避免反复创建导致 session 泄漏）。
+    /// 共享会话（各单例，避免反复创建导致 session 泄漏）。
+    /// 委托按 host:port 执行“证书指纹固定”；未固定地址再按 allowSelfSigned 决定放行。
     private static let permissiveSession: URLSession = {
-        let delegate = SelfSignedTrustDelegate()
+        let delegate = PinningTrustDelegate(allowSelfSigned: true)
+        return URLSession(configuration: .default, delegate: delegate, delegateQueue: nil)
+    }()
+    private static let strictSession: URLSession = {
+        let delegate = PinningTrustDelegate(allowSelfSigned: false)
         return URLSession(configuration: .default, delegate: delegate, delegateQueue: nil)
     }()
 
     private var session: URLSession {
-        allowSelfSigned ? Self.permissiveSession : .shared
+        allowSelfSigned ? Self.permissiveSession : Self.strictSession
+    }
+
+    /// 统一包装请求：若委托标记了“证书指纹不匹配”，转成可读中文错误。
+    private func performData(_ request: URLRequest) async throws -> (Data, URLResponse) {
+        do { return try await session.data(for: request) }
+        catch {
+            if CertificatePinStore.consumeRejection() != nil { throw WebDAVError.pinMismatch }
+            throw error
+        }
+    }
+
+    private func performUpload(_ request: URLRequest, from data: Data) async throws -> (Data, URLResponse) {
+        do { return try await session.upload(for: request, from: data) }
+        catch {
+            if CertificatePinStore.consumeRejection() != nil { throw WebDAVError.pinMismatch }
+            throw error
+        }
     }
 
     enum WebDAVError: LocalizedError {
@@ -26,6 +48,7 @@ struct WebDAVClient: Sendable {
         case status(Int)
         case noData
         case invalidXML
+        case pinMismatch
 
         var errorDescription: String? {
             switch self {
@@ -34,6 +57,7 @@ struct WebDAVClient: Sendable {
             case .status(let code): return String(format: String(localized: "WebDAV 请求失败（HTTP %d）"), code)
             case .noData: return String(localized: "服务器未返回数据")
             case .invalidXML: return String(localized: "无法解析服务器返回")
+            case .pinMismatch: return String(localized: "服务器证书指纹与已固定的不一致，连接已被阻止；请确认证书是否已更换，或取消该地址的证书固定")
             }
         }
     }
@@ -55,7 +79,7 @@ struct WebDAVClient: Sendable {
     func testConnection() async throws {
         let request = authenticatedRequest(baseURL, method: "PROPFIND",
                                            extraHeaders: ["Depth": "0", "Content-Type": "application/xml"])
-        let (_, response) = try await session.data(for: request)
+        let (_, response) = try await performData(request)
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         if code == 401 || code == 403 { throw WebDAVError.unauthorized }
         guard [200, 207].contains(code) else { throw WebDAVError.status(code) }
@@ -64,7 +88,7 @@ struct WebDAVClient: Sendable {
     /// 确保远端目录存在（对完整路径发 MKCOL；201/405/207 均视为 OK）。
     func ensureDirectory() async throws {
         let request = authenticatedRequest(baseURL, method: "MKCOL")
-        let (_, response) = try await session.data(for: request)
+        let (_, response) = try await performData(request)
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         if code == 401 || code == 403 { throw WebDAVError.unauthorized }
         if ![201, 405, 207].contains(code) && code >= 400 { throw WebDAVError.status(code) }
@@ -75,7 +99,7 @@ struct WebDAVClient: Sendable {
         let target = baseURL.appendingPathComponent(fileName)
         let request = authenticatedRequest(target, method: "PUT", body: data,
                                            extraHeaders: ["Content-Type": "application/octet-stream"])
-        let (_, response) = try await session.upload(for: request, from: data)
+        let (_, response) = try await performUpload(request, from: data)
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         if code == 401 || code == 403 { throw WebDAVError.unauthorized }
         guard (200...299).contains(code) else { throw WebDAVError.status(code) }
@@ -92,7 +116,7 @@ struct WebDAVClient: Sendable {
     func listFiles() async throws -> [RemoteFile] {
         let request = authenticatedRequest(baseURL, method: "PROPFIND",
                                            extraHeaders: ["Depth": "1", "Content-Type": "application/xml"])
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await performData(request)
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         if code == 401 || code == 403 { throw WebDAVError.unauthorized }
         guard [200, 207].contains(code) else { throw WebDAVError.status(code) }
@@ -103,7 +127,7 @@ struct WebDAVClient: Sendable {
     func download(_ fileName: String) async throws -> Data {
         let target = baseURL.appendingPathComponent(fileName)
         let request = authenticatedRequest(target, method: "GET")
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await performData(request)
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         if code == 401 || code == 403 { throw WebDAVError.unauthorized }
         guard (200...299).contains(code) else { throw WebDAVError.status(code) }
@@ -114,7 +138,7 @@ struct WebDAVClient: Sendable {
     func delete(_ fileName: String) async throws {
         let target = baseURL.appendingPathComponent(fileName)
         let request = authenticatedRequest(target, method: "DELETE")
-        let (_, response) = try await session.data(for: request)
+        let (_, response) = try await performData(request)
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         if code == 401 || code == 403 { throw WebDAVError.unauthorized }
         guard (200...299).contains(code) else { throw WebDAVError.status(code) }
@@ -169,18 +193,5 @@ private final class PropfindParser: NSObject, XMLParserDelegate {
             currentHref = nil; currentSize = 0; currentModified = nil
         default: break
         }
-    }
-}
-
-/// 仅对 serverTrust 质询放行（自签证书场景）。其它认证质疑询走系统默认处理。
-private final class SelfSignedTrustDelegate: NSObject, URLSessionDelegate {
-    func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
-                    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
-        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
-              let trust = challenge.protectionSpace.serverTrust else {
-            completionHandler(.performDefaultHandling, nil)
-            return
-        }
-        completionHandler(.useCredential, URLCredential(trust: trust))
     }
 }

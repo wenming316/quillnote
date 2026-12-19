@@ -3476,6 +3476,160 @@
           }
         }
       }
+    },
+    "请填写有效的 https 地址后可固定证书指纹": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请填写有效的 https 地址后可固定证书指纹"
+          }
+        }
+      }
+    },
+    "固定当前服务器证书指纹": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "固定当前服务器证书指纹"
+          }
+        }
+      }
+    },
+    "当前地址 %@ 尚未固定证书指纹": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前地址 %@ 尚未固定证书指纹"
+          }
+        }
+      }
+    },
+    "已固定 %d 个证书指纹": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已固定 %d 个证书指纹"
+          }
+        }
+      }
+    },
+    "证书指纹固定（按地址）": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "证书指纹固定（按地址）"
+          }
+        }
+      }
+    },
+    "固定后该地址只信任指纹匹配的证书，指纹不匹配会拒绝连接；更换服务器地址需重新固定。未固定的地址仍按上方“信任自签 HTTPS 证书”开关或系统默认校验处理。": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "固定后该地址只信任指纹匹配的证书，指纹不匹配会拒绝连接；更换服务器地址需重新固定。未固定的地址仍按上方“信任自签 HTTPS 证书”开关或系统默认校验处理。"
+          }
+        }
+      }
+    },
+    "管理已固定地址（%d）": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理已固定地址（%d）"
+          }
+        }
+      }
+    },
+    "正在读取服务器证书…": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在读取服务器证书…"
+          }
+        }
+      }
+    },
+    "已固定证书指纹：%@": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已固定证书指纹：%@"
+          }
+        }
+      }
+    },
+    "已移除该证书指纹": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已移除该证书指纹"
+          }
+        }
+      }
+    },
+    "移除": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除"
+          }
+        }
+      }
+    },
+    "已固定证书地址": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已固定证书地址"
+          }
+        }
+      }
+    },
+    "服务器证书指纹与已固定的不一致，连接已被阻止；请确认证书是否已更换，或取消该地址的证书固定": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器证书指纹与已固定的不一致，连接已被阻止；请确认证书是否已更换，或取消该地址的证书固定"
+          }
+        }
+      }
+    },
+    "未读取到服务器证书，请检查地址与端口是否为 HTTPS WebDAV": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未读取到服务器证书，请检查地址与端口是否为 HTTPS WebDAV"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
