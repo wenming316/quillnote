@@ -14,8 +14,6 @@ struct EditorView: View {
 
     @State private var currentPageIndex: Int = 0
     @State private var config = PenConfig()
-    /// 笔架（与工具栏、画布共享同一单例），颜色/宽度改动可驱动画布换笔。
-    @ObservedObject private var penShelf = PenShelf.defaults
     @State private var showPageList = false
     @State private var showTemplatePicker = false
     @State private var showTemplateGallery = false
@@ -546,8 +544,7 @@ struct EditorView: View {
                     canRedo: self.bridge.canRedo,
                     onUndo: { self.bridge.undo() },
                     onRedo: { self.bridge.redo() },
-                    onClear: { self.bridge.clear() },
-                    shelf: self.penShelf
+                    onClear: { self.bridge.clear() }
                 )
             }
         }

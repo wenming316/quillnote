@@ -247,26 +247,6 @@
         }
       }
     },
-    "书写": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "书写"
-          }
-        }
-      }
-    },
-    "书法笔": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "书法笔"
-          }
-        }
-      }
-    },
     "书签": {
       "comment": "",
       "localizations": {
@@ -285,6 +265,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "云端备份"
+          }
+        }
+      }
+    },
+    "云端备份来自更新版本，已跳过该书": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "云端备份来自更新版本，已跳过该书"
           }
         }
       }
@@ -578,16 +568,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "删除的笔记本会先放在这里"
-          }
-        }
-      }
-    },
-    "删除这支笔": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "删除这支笔"
           }
         }
       }
@@ -923,6 +903,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "备份仅上传新增或有修改的笔记本；恢复仅更新本地没有或云端较新的笔记本，不覆盖本地更新的内容。"
+          }
+        }
+      }
+    },
+    "备份以笔记标题命名（含中文）：内容有变化就覆盖云端同名文件，无变化则跳过。恢复仅更新本地没有或云端较新的笔记本，不覆盖本地更新的内容。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "备份以笔记标题命名（含中文）：内容有变化就覆盖云端同名文件，无变化则跳过。恢复仅更新本地没有或云端较新的笔记本，不覆盖本地更新的内容。"
           }
         }
       }
@@ -1989,16 +1979,6 @@
         }
       }
     },
-    "新笔": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "新笔"
-          }
-        }
-      }
-    },
     "方形": {
       "comment": "",
       "localizations": {
@@ -2188,6 +2168,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "未命名模板"
+          }
+        }
+      }
+    },
+    "未命名笔记": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未命名笔记"
           }
         }
       }
@@ -2533,16 +2523,6 @@
         }
       }
     },
-    "水彩笔": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "水彩笔"
-          }
-        }
-      }
-    },
     "没有可备份的笔记本": {
       "comment": "",
       "localizations": {
@@ -2802,16 +2782,6 @@
         }
       }
     },
-    "笔尖样式": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "笔尖样式"
-          }
-        }
-      }
-    },
     "笔记": {
       "comment": "",
       "localizations": {
@@ -2863,16 +2833,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "笔记本缺少主文件，已跳过备份"
-          }
-        }
-      }
-    },
-    "笔迹": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "笔迹"
           }
         }
       }
@@ -3078,32 +3038,12 @@
         }
       }
     },
-    "荧光笔": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "荧光笔"
-          }
-        }
-      }
-    },
     "藏青": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "藏青"
-          }
-        }
-      }
-    },
-    "蜡笔": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "蜡笔"
           }
         }
       }
@@ -3323,26 +3263,6 @@
         }
       }
     },
-    "选择颜色": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "选择颜色"
-          }
-        }
-      }
-    },
-    "透明度": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "透明度"
-          }
-        }
-      }
-    },
     "重做": {
       "comment": "",
       "localizations": {
@@ -3393,16 +3313,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "重命名签名"
-          }
-        }
-      }
-    },
-    "针管笔": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "针管笔"
           }
         }
       }

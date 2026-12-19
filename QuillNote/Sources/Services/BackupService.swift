@@ -1,7 +1,8 @@
 import Foundation
 
-/// 整库增量备份服务：每个笔记本独立打包成一个备份文件（纯 ASCII 文件名，规避 WebDAV 中文路径编码问题），
-/// 备份时只上传「新增或自上次备份后有修改」的笔记本；恢复时只恢复「本地没有或云端更新」的笔记本。
+/// 整库备份服务：每本笔记本独立打包成一个备份文件，文件名直接等于笔记本标题（含中文）。
+/// 备份时下载云端同名文件比对内容修改时间：有变化则 PUT 覆盖同名文件，无变化则跳过。
+/// 恢复时从备份内容读取笔记本 id / 修改时间（不再依赖文件名解析），按 id 取云端最新版本。
 /// 打包格式为自研轻量容器（纯 Foundation，零第三方依赖）。
 enum BackupService {
     static let fileExtension = "qnbk"
@@ -32,7 +33,7 @@ enum BackupService {
 
     /// 一次备份/恢复的结果摘要。firstError 记录首个失败原因，便于用户反馈定位。
     struct Summary: Sendable, Equatable {
-        var uploaded = 0     // 备份：本次上传
+        var uploaded = 0     // 备份：本次上传（含覆盖）
         var added = 0       // 恢复：本地没有，新增
         var updated = 0     // 恢复：云端更新，覆盖
         var skipped = 0     // 未变化，跳过（备份与恢复共用）
@@ -63,53 +64,72 @@ enum BackupService {
         }
     }
 
-    /// 笔记本的备份标识：id + 修改时间（毫秒）+ 标题（用于文件名可读缩写）。
+    /// 笔记本的本地标识：id + 修改时间（毫秒）+ 标题。
     struct NoteStamp: Sendable, Equatable {
         let id: UUID
         let modifiedMs: Int64
         var title: String = ""
     }
 
-    // MARK: - 文件名（纯 ASCII）
-
-    /// 由标题生成 ASCII 可读缩写：中文经 toLatin 转拼音后取各词首字母。
-    /// 例如「我的笔记」→「wdbj」，「Meeting Notes」→「mn」。纯 ASCII 安全，规避 WebDAV 中文路径编码问题。
-    static func slug(for title: String) -> String {
-        let latin = title.applyingTransform(.toLatin, reverse: false) ?? title
-        let words = latin.split(whereSeparator: { !$0.isLetter && !$0.isNumber })
-        let initials = words.compactMap { $0.first }.map { String($0) }.joined()
-        let cleaned = initials.filter { $0.isLetter || $0.isNumber }
-        return String(cleaned.prefix(12)).lowercased()
+    /// 备份文件的元信息：从容器内的 notebook.json 读取，与文件名完全无关。
+    /// 这样即使文件名是中文标题、或旧格式文件名，恢复都能统一按内容识别。
+    struct BackupMeta: Sendable, Equatable {
+        let id: UUID
+        let title: String
+        let modifiedMs: Int64
     }
 
-    /// qn-<slug>-<uuid>-<毫秒时间戳>.qnbk —— 全 ASCII，slug 为标题缩写，便于辨认对应笔记。
-    /// title 为空时退化为旧格式 qn-<uuid>-<ms>.qnbk。
-    static func backupFileName(id: UUID, modifiedMs: Int64, title: String = "") -> String {
-        let s = slug(for: title)
-        if s.isEmpty {
-            return "qn-\(id.uuidString)-\(modifiedMs).\(fileExtension)"
-        }
-        return "qn-\(s)-\(id.uuidString)-\(modifiedMs).\(fileExtension)"
+    // MARK: - 文件名（直接等于标题，含中文）
+
+    /// 备份文件名 = 笔记标题 + .qnbk。仅清理文件系统/WebDAV 非法字符，保留中文原文。
+    static func backupFileName(title: String) -> String {
+        var safe = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        // 路径分隔符与常见非法字符替换为下划线（中文等其它字符原样保留）。
+        let illegal: [(String, String)] = [
+            ("/", "_"), ("\\", "_"), (":", "_"), ("*", "_"), ("?", "_"),
+            ("\"", "_"), ("<", "_"), (">", "_"), ("|", "_")
+        ]
+        for (bad, good) in illegal { safe = safe.replacingOccurrences(of: bad, with: good) }
+        // 去掉控制字符。
+        safe = safe.components(separatedBy: .controlCharacters).joined()
+        if safe.isEmpty { safe = String(localized: "未命名笔记") }
+        return "\(safe).\(fileExtension)"
     }
 
-    /// 解析备份文件名，取出 id、修改时间戳（兼容有无 slug 的新旧格式）。
-    static func parse(fileName: String) -> NoteStamp? {
+    /// 遗留：旧 ASCII 命名解析（qn-<slug>-<uuid>-<ms>.qnbk）。仅用于识别用户 NAS 上可能残留的旧备份，
+    /// 新逻辑一律从备份内容读取元信息，不再依赖文件名。
+    static func parseLegacy(fileName: String) -> NoteStamp? {
         guard fileName.hasPrefix("qn-"), fileName.hasSuffix(".\(fileExtension)") else { return nil }
         let core = String(fileName.dropFirst(3).dropLast(fileExtension.count + 1))
-        // 最后一段是毫秒时间戳。
         guard let lastDash = core.lastIndex(of: "-") else { return nil }
         let msStr = String(core[core.index(after: lastDash)...])
         guard let ms = Int64(msStr) else { return nil }
         let head = String(core[..<lastDash])
-        // uuid 固定 36 字符，位于 head 末尾；其前的可选部分为 slug。
         guard head.count >= 36 else { return nil }
         let uuidStr = String(head.suffix(36))
         guard let id = UUID(uuidString: uuidStr) else { return nil }
         return NoteStamp(id: id, modifiedMs: ms)
     }
 
+    /// 是否为备份文件（中文标题或旧命名，统一按扩展名判断）。
+    static func isBackupFile(_ name: String) -> Bool {
+        name.hasSuffix(".\(fileExtension)")
+    }
+
     private static func ms(_ date: Date) -> Int64 {
         Int64(date.timeIntervalSince1970 * 1000)
+    }
+
+    // MARK: - 读取备份元信息
+
+    /// 从容器数据读取 notebook.json，得到 id / 标题 / 修改时间（不落盘）。
+    static func meta(of data: Data) throws -> BackupMeta {
+        let entries = try parseContainer(data)
+        guard let manifestData = entries.first(where: { $0.path == "notebook.json" })?.data,
+              let note = try? JSONDecoder().decode(Notebook.self, from: manifestData) else {
+            throw BackupError.badBackup
+        }
+        return BackupMeta(id: note.id, title: note.title, modifiedMs: ms(note.modifiedAt))
     }
 
     // MARK: - 读取本地笔记本
@@ -235,24 +255,45 @@ enum BackupService {
         return result
     }
 
-    // MARK: - 增量备份
+    // MARK: - 增量备份（中文文件名 + 变化覆盖）
 
-    /// 只上传「云端不存在同名文件」的笔记本（同名 = id 与修改时间未变 = 增量未变化）。
+    /// 对每本笔记本：文件名 = 标题.qnbk。
+    /// 云端已有同名文件时下载比对内容修改时间——本地更新则 PUT 覆盖同名文件，未变化则跳过。
     static func incrementalBackup(client: WebDAVClient, root: URL) async throws -> Summary {
         let locals = localNotes(in: root)
         guard !locals.isEmpty else { throw BackupError.emptyLibrary }
         try await client.ensureDirectory()
-        let remoteNames = Set((try await client.listFiles()).map { $0.name })
+        let remoteFiles = try await client.listFiles()
+        var remoteByName: [String: WebDAVClient.RemoteFile] = [:]
+        for file in remoteFiles where isBackupFile(file.name) {
+            remoteByName[file.name] = file
+        }
 
         var s = Summary()
         for note in locals {
-            let name = backupFileName(id: note.id, modifiedMs: note.modifiedMs, title: note.title)
-            if remoteNames.contains(name) {
-                s.skipped += 1
-                continue
+            let name = backupFileName(title: note.title)
+            if let remote = remoteByName[name] {
+                do {
+                    let remoteData = try await client.download(remote.name)
+                    let remoteMeta = try meta(of: remoteData)
+                    if remoteMeta.modifiedMs >= note.modifiedMs {
+                        // 云端不比本地旧 → 视为未变化，跳过（不重复上传、不覆盖）。
+                        s.skipped += 1
+                        continue
+                    }
+                    // 云端较旧 → 落到下方覆盖上传。
+                } catch BackupError.newerVersion {
+                    // 云端备份来自更新版本，绝不覆盖，跳过并提示。
+                    s.skipped += 1
+                    if s.firstError == nil { s.firstError = String(localized: "云端备份来自更新版本，已跳过该书") }
+                    continue
+                } catch {
+                    // 读取失败（坏文件或网络）→ 保守起见重新上传覆盖，避免漏备。
+                }
             }
             do {
                 let data = try packNotebook(note.id, in: root)
+                // PUT 同名文件即覆盖（WebDAV 语义）。
                 try await client.upload(data, to: name)
                 s.uploaded += 1
             } catch {
@@ -337,13 +378,42 @@ enum BackupService {
         if movedCurrent { try? fm.removeItem(at: isolated) }
     }
 
+    // MARK: - 云端扫描（下载读元信息，按 id 取最新）
+
+    /// 单个云端备份的解析结果：元信息 + 原始文件 + 已下载数据（避免恢复时重复下载）。
+    private struct RemoteEntry: Sendable {
+        let meta: BackupMeta
+        let file: WebDAVClient.RemoteFile
+        let data: Data
+    }
+
+    /// 扫描云端所有备份，下载并读取内容元信息，按笔记本 id 只保留修改时间最新的一份。
+    /// 兼容中文标题命名与旧 ASCII 命名（一律按扩展名识别、按内容取 id）。
+    private static func latestRemoteEntries(client: WebDAVClient) async throws -> [UUID: RemoteEntry] {
+        try await client.ensureDirectory()
+        let remote = (try await client.listFiles()).filter { isBackupFile($0.name) }
+        var latest: [UUID: RemoteEntry] = [:]
+        for file in remote {
+            do {
+                let data = try await client.download(file.name)
+                let meta = try self.meta(of: data)
+                if let cur = latest[meta.id], cur.meta.modifiedMs >= meta.modifiedMs { continue }
+                latest[meta.id] = RemoteEntry(meta: meta, file: file, data: data)
+            } catch {
+                // 坏文件/新版本/网络错误：跳过单本，不阻断其它笔记本恢复。
+                continue
+            }
+        }
+        return latest
+    }
+
     // MARK: - 增量恢复
 
-    /// 列出云端备份（过滤本格式，按文件名倒序）。
+    /// 列出云端备份（按文件名倒序）。
     static func remoteBackups(client: WebDAVClient) async throws -> [WebDAVClient.RemoteFile] {
         try await client.ensureDirectory()
         return (try await client.listFiles())
-            .filter { parse(fileName: $0.name) != nil }
+            .filter { isBackupFile($0.name) }
             .sorted { $0.name > $1.name }
     }
 
@@ -351,29 +421,16 @@ enum BackupService {
     static func incrementalRestore(client: WebDAVClient, root: URL) async throws -> Summary {
         // 恢复前先本地整库快照，任何异常都能一键回滚。
         _ = snapshotBeforeRestore(root: root)
-        try await client.ensureDirectory()
-        let remote = try await client.listFiles()
-
-        // 每个 id 只保留修改时间最大的那个备份文件。
-        var latest: [UUID: (ms: Int64, file: WebDAVClient.RemoteFile)] = [:]
-        for file in remote {
-            guard let stamp = parse(fileName: file.name) else { continue }
-            if let cur = latest[stamp.id], cur.ms >= stamp.modifiedMs { continue }
-            latest[stamp.id] = (stamp.modifiedMs, file)
-        }
+        let latest = try await latestRemoteEntries(client: client)
         guard !latest.isEmpty else { throw BackupError.noRemoteBackup }
 
         let localMap = Dictionary(uniqueKeysWithValues: localNotes(in: root).map { ($0.id, $0) })
         var s = Summary()
-        let fm = FileManager.default
-        let notebooksDir = root.appendingPathComponent("notebooks", isDirectory: true)
-        try fm.createDirectory(at: notebooksDir, withIntermediateDirectories: true)
-
         for (id, entry) in latest {
             let needRestore: Bool
             if let local = localMap[id] {
                 // 云端更新，或本地是「空壳/损坏」（无有效页面）→ 都需要恢复。
-                needRestore = entry.ms > local.modifiedMs || !localNotebookIsHealthy(id, root: root)
+                needRestore = entry.meta.modifiedMs > local.modifiedMs || !localNotebookIsHealthy(id, root: root)
             } else {
                 needRestore = true
             }
@@ -382,7 +439,8 @@ enum BackupService {
                 continue
             }
             do {
-                try await restoreOne(id: id, file: entry.file, client: client, root: root)
+                // 复用已下载数据，避免二次下载。
+                try restoreOne(id: id, data: entry.data, root: root)
                 if localMap[id] == nil { s.added += 1 } else { s.updated += 1 }
             } catch {
                 s.failed += 1
@@ -397,22 +455,14 @@ enum BackupService {
     /// 安全性：恢复前自动整库快照；单本 restoreOne 仍是解包校验 + 隔离替换 + 失败回滚。
     static func forceRestore(client: WebDAVClient, root: URL) async throws -> Summary {
         _ = snapshotBeforeRestore(root: root)
-        try await client.ensureDirectory()
-        let remote = try await client.listFiles()
-
-        var latest: [UUID: (ms: Int64, file: WebDAVClient.RemoteFile)] = [:]
-        for file in remote {
-            guard let stamp = parse(fileName: file.name) else { continue }
-            if let cur = latest[stamp.id], cur.ms >= stamp.modifiedMs { continue }
-            latest[stamp.id] = (stamp.modifiedMs, file)
-        }
+        let latest = try await latestRemoteEntries(client: client)
         guard !latest.isEmpty else { throw BackupError.noRemoteBackup }
 
         let localIDs = Set(localNotes(in: root).map { $0.id })
         var s = Summary()
         for (id, entry) in latest {
             do {
-                try await restoreOne(id: id, file: entry.file, client: client, root: root)
+                try restoreOne(id: id, data: entry.data, root: root)
                 if localIDs.contains(id) { s.updated += 1 } else { s.added += 1 }
             } catch {
                 s.failed += 1
@@ -422,15 +472,22 @@ enum BackupService {
         return s
     }
 
-    /// 恢复指定的单个备份文件（列表点某本时用）。
+    /// 恢复指定的单个备份文件（列表点某本时用）：下载后从内容读 id。
+    @discardableResult
+    static func restoreOne(file: WebDAVClient.RemoteFile, client: WebDAVClient, root: URL) async throws -> Bool {
+        let data = try await client.download(file.name)
+        let meta = try self.meta(of: data)
+        return try restoreOne(id: meta.id, data: data, root: root)
+    }
+
+    /// 用已下载的数据恢复单本：解包校验 + 隔离替换 + 失败回滚，全程不触网。
     /// 安全替换：先在临时区解包并校验，成功后再把旧目录隔离、新目录就位；
     /// 任何一步失败都把旧目录原样放回，绝不出现「删了本地又没写进去」的空窗。
     @discardableResult
-    static func restoreOne(id: UUID, file: WebDAVClient.RemoteFile, client: WebDAVClient, root: URL) async throws -> Bool {
-        let data = try await client.download(file.name)
+    private static func restoreOne(id: UUID, data: Data, root: URL) throws -> Bool {
         let fm = FileManager.default
 
-        // 1) 下载 + 解包 + 校验，全在临时区完成；失败时本地笔记本目录纹丝不动。
+        // 1) 解包 + 校验，全在临时区完成；失败时本地笔记本目录纹丝不动。
         let tmp = fm.temporaryDirectory.appendingPathComponent("qnrestore-\(UUID().uuidString)", isDirectory: true)
         defer { try? fm.removeItem(at: tmp) }
         try fm.createDirectory(at: tmp, withIntermediateDirectories: true)
@@ -472,13 +529,6 @@ enum BackupService {
         // 6) 成功后再删除隔离的旧目录。
         if movedOld { try? fm.removeItem(at: isolated) }
         return true
-    }
-
-    /// 从列表文件名恢复单本（解析 id 后调用 restoreOne）。
-    @discardableResult
-    static func restoreOne(file: WebDAVClient.RemoteFile, client: WebDAVClient, root: URL) async throws -> Bool {
-        guard let stamp = parse(fileName: file.name) else { throw BackupError.badBackup }
-        return try await restoreOne(id: stamp.id, file: file, client: client, root: root)
     }
 
     // MARK: - 二进制读写小工具

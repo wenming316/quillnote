@@ -193,7 +193,7 @@ struct BackupView: View {
         } header: {
             Text(String(localized: "增量备份与恢复"))
         } footer: {
-            Text(String(localized: "备份仅上传新增或有修改的笔记本；恢复仅更新本地没有或云端较新的笔记本，不覆盖本地更新的内容。"))
+            Text(String(localized: "备份以笔记标题命名（含中文）：内容有变化就覆盖云端同名文件，无变化则跳过。恢复仅更新本地没有或云端较新的笔记本，不覆盖本地更新的内容。"))
         }
     }
 
