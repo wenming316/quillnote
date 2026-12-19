@@ -28,10 +28,31 @@ enum NotebookExporter {
                        documentStore: DocumentStore, textStore: TextStore? = nil,
                        imageStore: ImageAnnotationStore? = nil) throws -> URL {
         guard !notebook.pages.isEmpty else { throw ExportError.empty }
+        return try exportPages(notebook.pages, title: notebook.title, notebook: notebook,
+                               inkStore: inkStore, documentStore: documentStore,
+                               textStore: textStore, imageStore: imageStore)
+    }
 
+    /// 导出所选页面（按传入顺序）到单个 PDF，返回文件 URL。
+    /// 供缩略栏多选后「导出所选页」使用；纸张/纸型沿用笔记本配置。
+    static func exportSelected(_ pages: [Page], of notebook: Notebook,
+                               inkStore: InkStore, documentStore: DocumentStore,
+                               textStore: TextStore? = nil,
+                               imageStore: ImageAnnotationStore? = nil) throws -> URL {
+        guard !pages.isEmpty else { throw ExportError.empty }
+        return try exportPages(pages, title: notebook.title, notebook: notebook,
+                               inkStore: inkStore, documentStore: documentStore,
+                               textStore: textStore, imageStore: imageStore)
+    }
+
+    /// 核心：把给定页面列表合成为单个 PDF。fileNameTitle 决定输出文件名前缀。
+    private static func exportPages(_ pages: [Page], title fileNameTitle: String,
+                                    notebook: Notebook, inkStore: InkStore,
+                                    documentStore: DocumentStore, textStore: TextStore?,
+                                    imageStore: ImageAnnotationStore?) throws -> URL {
         let format = UIGraphicsPDFRendererFormat()
         format.documentInfo = [
-            kCGPDFContextTitle as String: notebook.title,
+            kCGPDFContextTitle as String: fileNameTitle,
             kCGPDFContextCreator as String: "羽笔记 QuillNote"
         ]
         // 按笔记本所选纸张尺寸输出 PDF（A3/A4/A5/B5/Letter/Legal）。
@@ -39,7 +60,7 @@ enum NotebookExporter {
         let pageRect = CGRect(origin: .zero, size: sheet.pointSize)
         let renderer = UIGraphicsPDFRenderer(bounds: pageRect, format: format)
 
-        let fileName = safeFileName(notebook.title) + ".pdf"
+        let fileName = safeFileName(fileNameTitle) + ".pdf"
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("QuillNote-Export")
             .appendingPathComponent(fileName)
@@ -55,7 +76,7 @@ enum NotebookExporter {
 
         try renderer.writePDF(to: url) { context in
             let cg = context.cgContext
-            for page in notebook.pages {
+            for page in pages {
                 context.beginPage()
 
                 // 1) 逻辑画布尺寸：优先用编辑时记录的，缺省用 A4 比例画布。

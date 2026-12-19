@@ -34,6 +34,7 @@ struct LibraryView: View {
     @State private var epubProgress = ""
 
     @State private var showingNewFolder = false
+    @State private var showVersionHistory = false
     @State private var newFolderName = ""
     @State private var renamingFolder: String?
     @State private var renameText = ""
@@ -78,6 +79,7 @@ struct LibraryView: View {
             .toolbar { toolbarContent }
             .sheet(isPresented: $showingNewSheet) { NewNotebookSheet() }
             .sheet(isPresented: $showingDocumentImporter) { documentImporter }
+            .sheet(isPresented: $showVersionHistory) { VersionHistoryView() }
             .alert(String(localized: "导入"), isPresented: .init(
                 get: { importMessage != nil },
                 set: { if !$0 { importMessage = nil } }
@@ -153,6 +155,14 @@ struct LibraryView: View {
                 folderActionsMenu
                 viewModeMenu
                 sortMenu
+                Section {
+                    Button {
+                        showVersionHistory = true
+                    } label: {
+                        Label(String(format: String(localized: "版本历史 %@"), AppVersion.display),
+                              systemImage: "info.circle")
+                    }
+                }
             } label: {
                 Image(systemName: "ellipsis.circle")
             }

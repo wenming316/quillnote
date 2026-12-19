@@ -9,10 +9,164 @@ enum AppVersion {
     /// 主版本。
     static let major = 2
     /// 次版本（百分位，00–99）。
-    static let minor = 75
+    static let minor = 85
 
     /// 完整版本号，如 "1.00"。
     static let number: String = String(format: "%d.%02d", major, minor)
     /// 展示文本，如 "v1.00"。
     static let display: String = "v" + number
+}
+
+/// 一个历史版本的新增功能/变化说明。
+struct AppRelease: Identifiable {
+    let version: String
+    let highlights: [String]
+    var id: String { version }
+}
+
+/// 版本更新历史（从新到旧），供「版本历史」页展示。
+/// 每条只列该版本新增的主要功能与关键变化。
+enum ReleaseHistory {
+    static let items: [AppRelease] = [
+        AppRelease(version: "2.85", highlights: [
+            "缩略栏进入「选择页」后，可将所选页面按顺序导出为一个 PDF 文件",
+            "点击界面上的版本号，可进入版本历史查看各版本新增功能与变化"
+        ]),
+        AppRelease(version: "2.75", highlights: [
+            "备份改为逐字节内容比对（含笔迹），纯笔迹标记也会判定为新版本并覆盖同名备份",
+            "备份后对账回收站：本地回收站为空时，删除云端所有已备份的回收站文档"
+        ]),
+        AppRelease(version: "2.65", highlights: [
+            "废弃 v2.64 笔架系统，回退到 v2.54 稳定版",
+            "备份文件名改为笔记标题原文（含中文），内容变化才覆盖云端同名文件"
+        ]),
+        AppRelease(version: "2.64", highlights: [
+            "体验性移植笔架系统：多种原生笔型、笔架持久化与笔迹样本（已在 v2.65 废弃）"
+        ]),
+        AppRelease(version: "2.54", highlights: [
+            "底部工具栏下移贴底、高度自适应，消除大片空白并扩大画布可用面积"
+        ]),
+        AppRelease(version: "2.53", highlights: [
+            "顶部工具栏改回单行可横向滑动，窄屏也能访问全部工具",
+            "新增「固化」按钮：把底图+笔迹+文字+图片合成位图替换原底图，标注与原文一体化"
+        ]),
+        AppRelease(version: "2.43", highlights: [
+            "重构笔迹为设备无关逻辑坐标系，以底图 fit 矩形为锚，根治 iPad↔iPhone 恢复后笔迹放大错位"
+        ]),
+        AppRelease(version: "2.33", highlights: [
+            "重写跨设备笔迹归一化，只用笔迹边界与画布尺寸判定，修复备份恢复后笔迹错位",
+            "顶部工具条改双行完整显示"
+        ]),
+        AppRelease(version: "2.30", highlights: [
+            "修复手形工具图标空白",
+            "顶部工具栏改为横向可滚动，窄屏 iPhone 也能访问全部工具"
+        ]),
+        AppRelease(version: "2.20", highlights: [
+            "缩略栏多选复制/删除，末尾新增/粘贴页",
+            "插入图片改为缩小浮动对象，可点选裁剪、缩放、旋转、移动"
+        ]),
+        AppRelease(version: "2.14", highlights: [
+            "新增手形工具：手指翻页/移动而不绘制，设为默认浏览态",
+            "橡皮擦改为 bitmap 局部擦除"
+        ]),
+        AppRelease(version: "2.13", highlights: [
+            "支持从其他 App 通过分享/打开方式导入羽笔记（文件类型声明 + 图片建本 + 自动打开）"
+        ]),
+        AppRelease(version: "2.12", highlights: [
+            "重构 epub 解析（三级章节兜底），改用 WKWebView.pdf 官方 API 修复空白页"
+        ]),
+        AppRelease(version: "2.10", highlights: [
+            "支持导入 epub：解包、WebKit 高保真渲染、分页合成 PDF，复用批注管线"
+        ]),
+        AppRelease(version: "2.02", highlights: [
+            "整页缩放：背景/底图/文字层与笔迹同步缩放和平移，换页自动复位"
+        ]),
+        AppRelease(version: "2.00", highlights: [
+            "双指缩放画布",
+            "左侧可隐藏缩略栏",
+            "页面书签收藏与快速跳转"
+        ]),
+        AppRelease(version: "1.93", highlights: [
+            "我的签名支持导入图片预设",
+            "修复导出 PDF 上下黑边"
+        ]),
+        AppRelease(version: "1.92", highlights: [
+            "套索改为自然形状（手绘轮廓高亮并随变换同步）",
+            "修复 PDF 上下黑边"
+        ]),
+        AppRelease(version: "1.91", highlights: [
+            "修复自定义字体导入",
+            "笔记本新增重命名"
+        ]),
+        AppRelease(version: "1.90", highlights: [
+            "版式尺寸（A3/A4/A5/B5/Letter/Legal）与网格/横格间距可调",
+            "毛笔画笔、文字输入工具（字号/字体/颜色 + 自定义字体导入），文字纳入 PDF 导出",
+            "模板携带版式配置"
+        ]),
+        AppRelease(version: "1.80", highlights: [
+            "笔记本模板体系：6 套内置模板 + 自定义模板增删改",
+            "新建笔记本可选模板，书架卡片按模板真实渲染封面，编辑器可套用整套模板"
+        ]),
+        AppRelease(version: "1.74", highlights: [
+            "调整插入图案/签名的默认位置与大小，以笔迹真实包围盒计算缩放"
+        ]),
+        AppRelease(version: "1.73", highlights: [
+            "修复保存/打开我的签名闪退，签名缩略图改用 CoreGraphics 渲染并缓存"
+        ]),
+        AppRelease(version: "1.70", highlights: [
+            "多页左右滑动翻页",
+            "图案库（8 种预设）与手写签名库（保存/重命名/删除/插入）",
+            "套索工具（框选/移动/缩放/删除/剪切/复制/粘贴/全选）"
+        ]),
+        AppRelease(version: "1.61", highlights: [
+            "书架文件夹改版：文件夹卡片与笔记混排，点击进入子页面"
+        ]),
+        AppRelease(version: "1.60", highlights: [
+            "书架新增文件夹（新建/重命名/删除/移动笔记本）",
+            "视图模式（大中小图标+列表）与排序，均持久化"
+        ]),
+        AppRelease(version: "1.52", highlights: [
+            "修复增量恢复无效，新增强制恢复全部入口"
+        ]),
+        AppRelease(version: "1.51", highlights: [
+            "修复恢复导致笔记丢失：恢复前整库快照、失败回滚、一键回滚"
+        ]),
+        AppRelease(version: "1.50", highlights: [
+            "备份文件名改纯 ASCII，规避中文路径编码问题",
+            "改为增量备份恢复：每本独立文件，仅上传/恢复变化本"
+        ]),
+        AppRelease(version: "1.40", highlights: [
+            "NAS 备份恢复（WebDAV，密码存 Keychain）",
+            "整库单文件备份与合并式恢复"
+        ]),
+        AppRelease(version: "1.30", highlights: [
+            "回收站：已删除笔记本列表、恢复/彻底删除/滑动删除/清空"
+        ]),
+        AppRelease(version: "1.20", highlights: [
+            "批注叠加导出 PDF：白底+等比底图/纸型+笔迹 1:1 对齐",
+            "记录每页画布尺寸，系统分享面板导出"
+        ]),
+        AppRelease(version: "1.12", highlights: [
+            "文档导入改用原生文件选择器",
+            "图片插入增加缩放/拖动/裁剪"
+        ]),
+        AppRelease(version: "1.10", highlights: [
+            "导入 PDF/docx/txt 生成可批注文档页",
+            "文档/图片页背景渲染与手写批注，相册/文件插入图片"
+        ]),
+        AppRelease(version: "1.03", highlights: [
+            "修复翻页/加页后撤销重做清空失效，撤销栈按页隔离"
+        ]),
+        AppRelease(version: "1.02", highlights: [
+            "修复删页无效、撤销重做无效、返回闪退"
+        ]),
+        AppRelease(version: "1.01", highlights: [
+            "修复退出后笔记本丢失",
+            "钢笔图标优化，修复加页后删页失效"
+        ]),
+        AppRelease(version: "1.00", highlights: [
+            "PencilKit 手写批注核心：铅笔/钢笔/软笔/橡皮、颜色粗细、撤销重做、纸型背景、多页自动保存",
+            "修复笔迹丢失，新增笔锋/压感设置、AppIcon 与版本号"
+        ])
+    ]
 }

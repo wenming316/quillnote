@@ -47,6 +47,7 @@ struct EditorView: View {
     // 缩略图缓存与书签跳转
     @StateObject private var thumbCache = ThumbnailCache()
     @State private var showBookmarkJump = false
+    @State private var showVersionHistory = false
 
     // 浮动图片对象层：点选后裁剪/缩放/旋转/移动
     @StateObject private var imageStore = ImageAnnotationStore(directory: .temporaryDirectory)
@@ -415,6 +416,7 @@ struct EditorView: View {
                     onToggleBookmark: { id in self.toggleBookmark(id, in: nb) },
                     onCopy: { self.copyPages(ids: self.thumbSelection, in: nb) },
                     onDelete: { self.deletePages(ids: self.thumbSelection, in: nb) },
+                    onExportSelected: { self.exportSelectedPages(ids: self.thumbSelection, in: nb) },
                     onAddPage: { self.addPageAtEnd(in: nb) },
                     onPaste: { self.pastePages(after: nb.pages.count - 1, in: nb) }
                 )
@@ -559,6 +561,9 @@ struct EditorView: View {
                 BookmarkJumpSheet(notebook: nb) { idx in self.goPage(idx) }
             }
         }
+        .sheet(isPresented: self.$showVersionHistory) {
+            VersionHistoryView()
+        }
     }
 
     private func pageNavigationBar(pageCount: Int) -> some View {
@@ -584,7 +589,11 @@ struct EditorView: View {
             .disabled((self.notebook?.pages.filter { $0.isBookmarked }.isEmpty ?? true))
 
             Spacer()
-            Text(AppVersion.display).font(.caption2).foregroundStyle(.tertiary)
+            Button { self.showVersionHistory = true } label: {
+                Text(AppVersion.display).font(.caption2).foregroundStyle(.tertiary)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(String(localized: "版本历史"))
 
             Button { self.addPage() } label: {
                 Label(String(localized: "加页"), systemImage: "plus")
@@ -972,6 +981,41 @@ struct EditorView: View {
         }
     }
 
+    /// 导出缩略栏选中的页为一个 PDF：按笔记本原有顺序筛选，后台合成后弹分享面板。
+    private func exportSelectedPages(ids: Set<UUID>, in nb: Notebook) {
+        let ordered = nb.pages.filter { ids.contains($0.id) }
+        guard !ordered.isEmpty else {
+            self.notice = String(localized: "请先选择要导出的页面")
+            return
+        }
+        self.isExporting = true
+        let ink = self.inkStore
+        let docs = self.documentStore
+        let texts = self.textStore
+        let imgs = self.imageStore
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result: Result<URL, Error>
+            do {
+                result = .success(try NotebookExporter.exportSelected(
+                    ordered, of: nb, inkStore: ink, documentStore: docs,
+                    textStore: texts, imageStore: imgs
+                ))
+            } catch {
+                result = .failure(error)
+            }
+            DispatchQueue.main.async {
+                self.isExporting = false
+                switch result {
+                case .success(let url):
+                    self.shareURL = url
+                case .failure(let err):
+                    self.importMessage = (err as? LocalizedError)?.errorDescription
+                        ?? String(localized: "导出失败")
+                }
+            }
+        }
+    }
+
     /// 在当前页之后插入导入的文档页（PDF 每页一张）。
     private func insertDocument(url: URL) {
         guard var nb = self.notebook else { return }
@@ -1324,6 +1368,7 @@ private struct ThumbnailSidebar: View {
     let onToggleBookmark: (UUID) -> Void
     let onCopy: () -> Void
     let onDelete: () -> Void
+    let onExportSelected: () -> Void
     let onAddPage: () -> Void
     let onPaste: () -> Void
 
@@ -1333,31 +1378,44 @@ private struct ThumbnailSidebar: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // 编辑模式工具条：全选 / 复制 / 删除。
+            // 编辑模式工具条：全选 / 复制 / 删除 / 导出所选页 PDF（两行排布避免窄栏溢出）。
             if self.editMode {
-                HStack(spacing: 6) {
-                    Button {
-                        self.selection = Set(self.notebook.pages.map { $0.id })
-                    } label: {
-                        Image(systemName: "checkmark.rectangle.stack").font(.caption)
-                    }
-                    .buttonStyle(.bordered)
+                VStack(spacing: 6) {
+                    HStack(spacing: 6) {
+                        Button {
+                            self.selection = Set(self.notebook.pages.map { $0.id })
+                        } label: {
+                            Image(systemName: "checkmark.rectangle.stack").font(.caption)
+                        }
+                        .buttonStyle(.bordered)
 
-                    Button {
-                        self.onCopy()
-                    } label: {
-                        Image(systemName: "doc.on.doc").font(.caption)
+                        Button {
+                            self.onCopy()
+                        } label: {
+                            Image(systemName: "doc.on.doc").font(.caption)
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(self.selection.isEmpty)
                     }
-                    .buttonStyle(.bordered)
-                    .disabled(self.selection.isEmpty)
 
-                    Button(role: .destructive) {
-                        self.onDelete()
-                    } label: {
-                        Image(systemName: "trash").font(.caption)
+                    HStack(spacing: 6) {
+                        Button(role: .destructive) {
+                            self.onDelete()
+                        } label: {
+                            Image(systemName: "trash").font(.caption)
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(self.selection.isEmpty)
+
+                        Button {
+                            self.onExportSelected()
+                        } label: {
+                            Image(systemName: "square.and.arrow.up").font(.caption)
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(self.selection.isEmpty)
+                        .accessibilityLabel(String(localized: "导出所选页 PDF"))
                     }
-                    .buttonStyle(.bordered)
-                    .disabled(self.selection.isEmpty)
                 }
                 .padding(.vertical, 6)
             }
