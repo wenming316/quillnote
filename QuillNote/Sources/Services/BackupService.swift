@@ -1,7 +1,8 @@
 import Foundation
 
 /// 整库备份服务：每本笔记本独立打包成一个备份文件，文件名直接等于笔记本标题（含中文）。
-/// 备份时下载云端同名文件比对内容修改时间：有变化则 PUT 覆盖同名文件，无变化则跳过。
+/// 备份时下载云端同名文件逐字节比对内容：有变化（含笔迹标记）则 PUT 覆盖同名文件，无变化则跳过。
+/// 备份后对账回收站：若本地回收站为空，删除云端所有属于回收站文档的备份。
 /// 恢复时从备份内容读取笔记本 id / 修改时间（不再依赖文件名解析），按 id 取云端最新版本。
 /// 打包格式为自研轻量容器（纯 Foundation，零第三方依赖）。
 enum BackupService {
@@ -37,6 +38,7 @@ enum BackupService {
         var added = 0       // 恢复：本地没有，新增
         var updated = 0     // 恢复：云端更新，覆盖
         var skipped = 0     // 未变化，跳过（备份与恢复共用）
+        var deleted = 0     // 备份：回收站对账删除的云端备份
         var failed = 0
         var firstError: String?
 
@@ -44,6 +46,7 @@ enum BackupService {
         var backupMessage: String {
             var parts: [String] = []
             if uploaded > 0 { parts.append(String(format: String(localized: "上传 %d 本"), uploaded)) }
+            if deleted > 0 { parts.append(String(format: String(localized: "清理回收站备份 %d 本"), deleted)) }
             if skipped > 0 { parts.append(String(format: String(localized: "未变化 %d 本"), skipped)) }
             if failed > 0 { parts.append(String(format: String(localized: "失败 %d 本"), failed)) }
             var base = parts.isEmpty ? String(localized: "没有需要备份的笔记本") : parts.joined(separator: "，")
@@ -64,11 +67,12 @@ enum BackupService {
         }
     }
 
-    /// 笔记本的本地标识：id + 修改时间（毫秒）+ 标题。
+    /// 笔记本的本地标识：id + 修改时间（毫秒）+ 标题 + 是否在回收站。
     struct NoteStamp: Sendable, Equatable {
         let id: UUID
         let modifiedMs: Int64
         var title: String = ""
+        var isTrashed: Bool = false
     }
 
     /// 备份文件的元信息：从容器内的 notebook.json 读取，与文件名完全无关。
@@ -77,6 +81,7 @@ enum BackupService {
         let id: UUID
         let title: String
         let modifiedMs: Int64
+        let isTrashed: Bool
     }
 
     // MARK: - 文件名（直接等于标题，含中文）
@@ -122,19 +127,20 @@ enum BackupService {
 
     // MARK: - 读取备份元信息
 
-    /// 从容器数据读取 notebook.json，得到 id / 标题 / 修改时间（不落盘）。
+    /// 从容器数据读取 notebook.json，得到 id / 标题 / 修改时间 / 回收站状态（不落盘）。
     static func meta(of data: Data) throws -> BackupMeta {
         let entries = try parseContainer(data)
         guard let manifestData = entries.first(where: { $0.path == "notebook.json" })?.data,
               let note = try? JSONDecoder().decode(Notebook.self, from: manifestData) else {
             throw BackupError.badBackup
         }
-        return BackupMeta(id: note.id, title: note.title, modifiedMs: ms(note.modifiedAt))
+        return BackupMeta(id: note.id, title: note.title,
+                          modifiedMs: ms(note.modifiedAt), isTrashed: note.isTrashed)
     }
 
     // MARK: - 读取本地笔记本
 
-    /// 从磁盘读取所有笔记本的 id 与修改时间（不依赖内存状态，恢复后能立即反映落盘结果）。
+    /// 从磁盘读取所有笔记本的 id / 修改时间 / 标题 / 回收站状态（不依赖内存状态）。
     static func localNotes(in root: URL) -> [NoteStamp] {
         let fm = FileManager.default
         let dir = root.appendingPathComponent("notebooks", isDirectory: true)
@@ -149,7 +155,8 @@ enum BackupService {
             let manifest = sub.appendingPathComponent("notebook.json")
             guard let data = try? Data(contentsOf: manifest),
                   let note = try? decoder.decode(Notebook.self, from: data) else { continue }
-            result.append(NoteStamp(id: id, modifiedMs: ms(note.modifiedAt), title: note.title))
+            result.append(NoteStamp(id: id, modifiedMs: ms(note.modifiedAt),
+                                    title: note.title, isTrashed: note.isTrashed))
         }
         return result
     }
@@ -164,22 +171,20 @@ enum BackupService {
         return !note.pages.isEmpty
     }
 
-    // MARK: - 单本打包 / 解包
+    // MARK: - 单本打包 / 解包 / 内容比对
 
-    /// 把某本笔记本目录打包成容器数据（路径相对该笔记本目录）。
-    private static func packNotebook(_ id: UUID, in root: URL) throws -> Data {
+    /// 收集某本笔记本目录内所有参与备份的文件（相对路径 → 内容），跳过隐藏文件与目录。
+    /// 用 subpaths(atPath:) 直接取相对路径，规避 enumerator 在 /var 与 /private/var
+    /// 标准化不一致时得到绝对路径的问题。
+    private static func collectEntries(_ id: UUID, in root: URL) throws -> [(path: String, data: Data)] {
         let fm = FileManager.default
         let dir = root.appendingPathComponent("notebooks/\(id.uuidString)", isDirectory: true)
         guard fm.fileExists(atPath: dir.path) else { throw BackupError.emptyLibrary }
-
-        // 用 subpaths(atPath:) 直接取相对路径，规避 enumerator 在 /var 与 /private/var
-        // 标准化不一致时得到绝对路径、解包被跳过而产生「空包」的问题。
-        var entries: [(path: String, data: Data)] = []
         guard let subpaths = fm.subpaths(atPath: dir.path) else {
             throw BackupError.packFailed(String(localized: "无法读取笔记本目录"))
         }
+        var entries: [(path: String, data: Data)] = []
         for relative in subpaths {
-            // 跳过隐藏文件/目录（如 .DS_Store、隔离区、快照）。
             if relative.components(separatedBy: "/").contains(where: { $0.hasPrefix(".") }) { continue }
             let full = dir.appendingPathComponent(relative)
             var isDir: ObjCBool = false
@@ -191,7 +196,30 @@ enum BackupService {
         guard entries.contains(where: { $0.path == "notebook.json" }) else {
             throw BackupError.packFailed(String(localized: "笔记本缺少主文件，已跳过备份"))
         }
+        // 稳定排序，保证打包字节跨次一致。
+        return entries.sorted { $0.path < $1.path }
+    }
 
+    /// 逐字节比对两组条目是否完全一致：先按路径排序，再比对每条的 path 与 content。
+    /// 任何文件（含 .pencil 笔迹、图片、notebook.json）的新增/删除/修改都会被识别，
+    /// 从而让「纯笔迹标记」被正确判定为新版本——不依赖 modifiedAt 是否被刷新。
+    private static func entriesEqual(_ a: [(path: String, data: Data)], _ b: [(path: String, data: Data)]) -> Bool {
+        let sa = a.sorted { $0.path < $1.path }
+        let sb = b.sorted { $0.path < $1.path }
+        guard sa.count == sb.count else { return false }
+        for (x, y) in zip(sa, sb) {
+            if x.path != y.path || x.data != y.data { return false }
+        }
+        return true
+    }
+
+    /// 把某本笔记本目录打包成容器数据。
+    private static func packNotebook(_ id: UUID, in root: URL) throws -> Data {
+        let entries = try collectEntries(id, in: root)
+        return packEntries(entries)
+    }
+
+    private static func packEntries(_ entries: [(path: String, data: Data)]) -> Data {
         var out = Data()
         out.append(contentsOf: Array(magic.utf8))
         appendInt32(version, to: &out)
@@ -255,10 +283,12 @@ enum BackupService {
         return result
     }
 
-    // MARK: - 增量备份（中文文件名 + 变化覆盖）
+    // MARK: - 增量备份（中文文件名 + 内容变化覆盖 + 回收站对账）
 
     /// 对每本笔记本：文件名 = 标题.qnbk。
-    /// 云端已有同名文件时下载比对内容修改时间——本地更新则 PUT 覆盖同名文件，未变化则跳过。
+    /// 下载云端同名文件，逐字节比对本地与云端的内容（含笔迹）：
+    /// 有新版本（内容变化）则 PUT 覆盖同名文件，完全相同则跳过。
+    /// 全部备份完成后对账回收站：本地回收站为空时，删除云端所有属于回收站文档的备份。
     static func incrementalBackup(client: WebDAVClient, root: URL) async throws -> Summary {
         let locals = localNotes(in: root)
         guard !locals.isEmpty else { throw BackupError.emptyLibrary }
@@ -270,27 +300,31 @@ enum BackupService {
         }
 
         var s = Summary()
+        // 1) 备份每一本：逐字节比对 → 变化时覆盖。
         for note in locals {
             let name = backupFileName(title: note.title)
+            var needUpload = true
             if let remote = remoteByName[name] {
                 do {
                     let remoteData = try await client.download(remote.name)
-                    let remoteMeta = try meta(of: remoteData)
-                    if remoteMeta.modifiedMs >= note.modifiedMs {
-                        // 云端不比本地旧 → 视为未变化，跳过（不重复上传、不覆盖）。
+                    let remoteEntries = try parseContainer(remoteData)
+                    let localEntries = try collectEntries(note.id, in: root)
+                    if entriesEqual(remoteEntries, localEntries) {
+                        // 内容完全一致（含笔迹、文字、图片）→ 未变化，跳过。
+                        needUpload = false
                         s.skipped += 1
-                        continue
                     }
-                    // 云端较旧 → 落到下方覆盖上传。
                 } catch BackupError.newerVersion {
                     // 云端备份来自更新版本，绝不覆盖，跳过并提示。
+                    needUpload = false
                     s.skipped += 1
                     if s.firstError == nil { s.firstError = String(localized: "云端备份来自更新版本，已跳过该书") }
-                    continue
                 } catch {
-                    // 读取失败（坏文件或网络）→ 保守起见重新上传覆盖，避免漏备。
+                    // 读取失败（坏文件/网络/本地异常）→ 保守起见重新上传覆盖，避免漏备。
+                    needUpload = true
                 }
             }
+            if !needUpload { continue }
             do {
                 let data = try packNotebook(note.id, in: root)
                 // PUT 同名文件即覆盖（WebDAV 语义）。
@@ -299,6 +333,26 @@ enum BackupService {
             } catch {
                 s.failed += 1
                 if s.firstError == nil { s.firstError = error.localizedDescription }
+            }
+        }
+
+        // 2) 回收站对账：本地回收站为空 → 删除云端所有「回收站文档」的备份。
+        //    这样文档中彻底删除（或清空回收站）后，NAS 上的残留备份同步清理。
+        let localHasTrashed = locals.contains { $0.isTrashed }
+        if !localHasTrashed {
+            for file in remoteFiles where isBackupFile(file.name) {
+                do {
+                    let data = try await client.download(file.name)
+                    let meta = try self.meta(of: data)
+                    if meta.isTrashed {
+                        try await client.delete(file.name)
+                        s.deleted += 1
+                    }
+                } catch {
+                    // 单个文件读取/删除失败不阻断对账，计入失败。
+                    s.failed += 1
+                    if s.firstError == nil { s.firstError = error.localizedDescription }
+                }
             }
         }
         return s
