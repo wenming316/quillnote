@@ -9,7 +9,7 @@ enum AppVersion {
     /// 主版本。
     static let major = 3
     /// 次版本（百分位，00–99）。
-    static let minor = 14
+    static let minor = 15
 
     /// 完整版本号，如 "1.00"。
     static let number: String = String(format: "%d.%02d", major, minor)
@@ -28,6 +28,10 @@ struct AppRelease: Identifiable {
 /// 每条只列该版本新增的主要功能与关键变化。
 enum ReleaseHistory {
     static let items: [AppRelease] = [
+        AppRelease(version: "3.15", highlights: [
+            "打开文档/图片页时，画布可标记区域严格等于文档版面大小，版面以外的留白区域不再能标记或书写",
+            "画布与底图、笔迹、文字、图片统一贴合到文档版面，已有笔迹位置与导出对齐不变；空白页仍使用整块画布"
+        ]),
         AppRelease(version: "3.14", highlights: [
             "修复标记/书写时左侧缩略栏页面持续转圈的问题：笔迹变化不再删除缩略图缓存",
             "改为停笔后去抖并在后台静默重建、无缝替换，书写过程缩略栏不再重绘或转圈"

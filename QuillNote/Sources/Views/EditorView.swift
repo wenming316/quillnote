@@ -451,6 +451,23 @@ struct EditorView: View {
 
             VStack(spacing: 0) {
                 GeometryReader { canvasGeo in
+                // v3.15：画布可标记区域严格等于文档版面。
+                // pageFrame = 文档底图在「整块可用画布」中 aspectFit 后的实际矩形，
+                // 与 InkStore.fittedRect、AssetPageBackground.scaledToFit 完全同规则。
+                // 空白页（bgAspect=nil）没有版面锚点，沿用整块画布。
+                // 之后把背景/画布/叠加层统一限制到 pageFrame 并居中，
+                // 使文档版面以外的留白不再属于画布，无法标记。
+                let pageFrame: CGRect = {
+                    guard let a = bgAspect, a > 0.05, a < 20,
+                          canvasGeo.size.width > 4, canvasGeo.size.height > 4 else {
+                        return CGRect(origin: .zero, size: canvasGeo.size)
+                    }
+                    let scale = min(canvasGeo.size.width / a, canvasGeo.size.height)
+                    let w = a * scale, h = scale
+                    return CGRect(x: (canvasGeo.size.width - w) / 2,
+                                  y: (canvasGeo.size.height - h) / 2,
+                                  width: w, height: h)
+                }()
                 ZStack(alignment: .topLeading) {
                     // 空白页用纸型背景；文档/图片页渲染素材图。批注层不变，走同一套稳定逻辑。
                     // 背景层随画布一起缩放：套用与 UIKit zoomed view 完全相同的变换，
@@ -477,7 +494,7 @@ struct EditorView: View {
                         pageID: page.id,
                         config: self.config,
                         bridge: self.bridge,
-                        displaySize: canvasGeo.size,
+                        displaySize: pageFrame.size,
                         backgroundAspect: bgAspect,
                         // 纯文件 IO 闭包：只捕获局部 ink 快照，绝不捕获 self。
                         // 该闭包会在视图销毁（返回/换页）时由 dismantleUIView 调用。
@@ -566,6 +583,11 @@ struct EditorView: View {
                     .scaleEffect(zoomScale.wrappedValue, anchor: .topLeading)
                     .offset(x: zoomOrigin.wrappedValue.x, y: zoomOrigin.wrappedValue.y)
                 }
+                // v3.15：把背景/画布/所有叠加层统一限制到文档版面矩形并居中。
+                // 画布（PKCanvasView）的 frame 因此等于 pageFrame，触摸只能落在版面内，
+                // 版面以外的留白不再属于画布，无法标记；裁剪同时防止放大后内容越界。
+                // 空白页 pageFrame == canvasGeo，行为与旧版完全一致。
+                .frame(width: pageFrame.width, height: pageFrame.height)
                 .clipped()
                 } // GeometryReader
 
