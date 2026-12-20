@@ -1344,46 +1344,94 @@ private struct PaperTemplatePreview: View {
 
 // MARK: - 左侧缩略栏 / 缩略图缓存 / 书签跳转
 
-/// 页面缩略图缓存：后台异步生成，按 pageID 存储；笔迹变化时使单页失效。
+/// 页面缩略图缓存：后台异步生成，按 pageID 存储。
+/// v3.14：书写/标记引起的笔迹变化不再删除旧缩略图（避免左侧缩略栏转圈），
+/// 而是保留旧图并在停笔后去抖、后台静默重建、无缝替换。
 private final class ThumbnailCache: ObservableObject {
     @Published private(set) var images: [UUID: UIImage] = [:]
     /// 正在生成中的页，避免重复任务。
     private var generating: Set<UUID> = []
+    /// 等待去抖重建的脏页。
+    private var pendingRebuild: Set<UUID> = []
+    /// 每页独立的去抖工作项：书写期间不断重置，停笔后才真正重建。
+    private var debounceWork: [UUID: DispatchWorkItem] = [:]
+    /// 通用渲染器：按 pageID 渲染任意页。由 ensure/regenerate 注入最新上下文；
+    /// 笔迹与浮动图片从 store 实时读取，因此重建时能拿到最新内容。
+    private var renderPage: ((UUID) -> UIImage?)?
 
     func image(for pageID: UUID) -> UIImage? { images[pageID] }
 
-    /// 让某页缩略图失效（笔迹改动后调用），下次显示重新生成。
+    /// 笔迹/标注发生变化：保留旧缩略图，去抖后在后台重建。
+    /// 关键：这里不触碰 @Published images，书写期间缩略栏完全不重绘、不转圈。
     func invalidate(pageID: UUID) {
-        images.removeValue(forKey: pageID)
+        // 尚无渲染上下文（该页从未生成过）时退回旧逻辑，交给 cell 的 onAppear 生成。
+        guard renderPage != nil else {
+            images.removeValue(forKey: pageID)
+            return
+        }
+        pendingRebuild.insert(pageID)
+        debounceWork[pageID]?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.debounceWork[pageID] = nil
+            guard self.pendingRebuild.remove(pageID) != nil,
+                  !self.generating.contains(pageID) else { return }
+            self.generating.insert(pageID)
+            self.render(pageID: pageID)
+        }
+        debounceWork[pageID] = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
     }
 
-    /// 换底图（固化）后强制重新生成该页缩略图：清缓存并绕过 generating 去重。
+    /// 换底图（固化）后强制重新生成该页缩略图：不走去抖，立即重建。
     func regenerate(page: Page, notebook: Notebook, inkStore: InkStore,
                     documentStore: DocumentStore, textStore: TextStore?,
                     imageStore: ImageAnnotationStore) {
+        debounceWork[page.id]?.cancel()
+        debounceWork[page.id] = nil
+        pendingRebuild.remove(page.id)
         generating.remove(page.id)
-        images.removeValue(forKey: page.id)
-        ensure(page: page, notebook: notebook, inkStore: inkStore,
-               documentStore: documentStore, textStore: textStore,
-               imageStore: imageStore)
+        installRenderer(notebook: notebook, inkStore: inkStore,
+                        documentStore: documentStore, textStore: textStore,
+                        imageStore: imageStore)
+        generating.insert(page.id)
+        render(pageID: page.id)
     }
 
-    /// 确保某页缩略图存在；不存在则后台生成后回主线程发布。
+    /// 确保某页缩略图存在；不存在则后台生成后回主线程发布（首次加载仍显示转圈）。
     func ensure(page: Page, notebook: Notebook, inkStore: InkStore,
                 documentStore: DocumentStore, textStore: TextStore?,
                 imageStore: ImageAnnotationStore) {
+        installRenderer(notebook: notebook, inkStore: inkStore,
+                        documentStore: documentStore, textStore: textStore,
+                        imageStore: imageStore)
         guard images[page.id] == nil, !generating.contains(page.id) else { return }
         generating.insert(page.id)
-        // 捕获值快照，后台合成（UIKit 图像渲染可在后台线程）。
-        DispatchQueue.global(qos: .userInitiated).async {
-            let img = NotebookExporter.thumbnail(
-                for: page, notebook: notebook, inkStore: inkStore,
+        render(pageID: page.id)
+    }
+
+    /// 刷新通用渲染器（捕获最新 notebook 快照；笔迹/图片从 store 实时读取）。
+    private func installRenderer(notebook: Notebook, inkStore: InkStore,
+                                 documentStore: DocumentStore, textStore: TextStore?,
+                                 imageStore: ImageAnnotationStore) {
+        renderPage = { pid in
+            guard let p = notebook.pages.first(where: { $0.id == pid }) else { return nil }
+            return NotebookExporter.thumbnail(
+                for: p, notebook: notebook, inkStore: inkStore,
                 documentStore: documentStore, textStore: textStore,
                 imageStore: imageStore
             )
+        }
+    }
+
+    /// 后台渲染单页并回主线程发布；主线程只做一次字典写入。
+    private func render(pageID: UUID) {
+        let renderer = renderPage
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let img = renderer?(pageID)
             DispatchQueue.main.async {
-                self.generating.remove(page.id)
-                self.images[page.id] = img
+                self?.generating.remove(pageID)
+                if let img { self?.images[pageID] = img }
             }
         }
     }

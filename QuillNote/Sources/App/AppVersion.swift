@@ -9,7 +9,7 @@ enum AppVersion {
     /// 主版本。
     static let major = 3
     /// 次版本（百分位，00–99）。
-    static let minor = 13
+    static let minor = 14
 
     /// 完整版本号，如 "1.00"。
     static let number: String = String(format: "%d.%02d", major, minor)
@@ -28,6 +28,10 @@ struct AppRelease: Identifiable {
 /// 每条只列该版本新增的主要功能与关键变化。
 enum ReleaseHistory {
     static let items: [AppRelease] = [
+        AppRelease(version: "3.14", highlights: [
+            "修复标记/书写时左侧缩略栏页面持续转圈的问题：笔迹变化不再删除缩略图缓存",
+            "改为停笔后去抖并在后台静默重建、无缝替换，书写过程缩略栏不再重绘或转圈"
+        ]),
         AppRelease(version: "3.13", highlights: [
             "新增「系统笔 / 经典笔」双模式：系统笔接入原生 PKToolPicker，得到 iPhone 自带标记同款工具条与原笔迹效果（水彩笔/钢笔/铅笔/荧光笔、原生压感）",
             "经典笔保留自研工具栏全部定制（手形浏览、粗细滑块、压感/笔锋档位）；模式可随时切换并记住选择，笔迹坐标与导出对齐不变"
