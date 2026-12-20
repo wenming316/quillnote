@@ -305,7 +305,7 @@ struct InkCanvasView: UIViewRepresentable {
             // 落盘由 coordinator 直接完成（可靠，不依赖 bridge.saveHook 的注入时机）。
             self.save(canvasView.drawing)
             // v3.28：历史记录走带去重的方法，避免撤销/重做/清空的 drawing 被误记为新笔画。
-            self.bridge.handleDrawingChange(canvasView.drawing)
+            self.bridge.handleDrawingChange()
             self.onInkChanged?(self.pageID)
         }
 

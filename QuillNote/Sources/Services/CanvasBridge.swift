@@ -147,7 +147,7 @@ final class CanvasBridge: ObservableObject {
     ///
     /// 关键：入栈的快照取**画布实时状态**（而非可能过期的基线），
     /// 这是「撤销后旧笔迹成批复活」的根治点。
-    func handleDrawingChange(_ current: PKDrawing) {
+    func handleDrawingChange() {
         guard let id = self.currentPageID, let canvas = self.canvas else { return }
         // 以画布实时内容为准：PencilKit 回调时 canvas.drawing 已是最新真实状态。
         let live = canvas.drawing
@@ -169,7 +169,7 @@ final class CanvasBridge: ObservableObject {
         if h.undo.count > 50 { h.undo.removeFirst() }
         h.redo.removeAll()
         histories[pageID] = h
-        self.publishState(for: id)
+        self.publishState(for: pageID)
     }
 
     /// 只同步某页基线（不记历史）。
