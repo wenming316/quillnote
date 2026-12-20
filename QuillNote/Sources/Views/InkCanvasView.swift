@@ -149,6 +149,35 @@ struct InkCanvasView: UIViewRepresentable {
                 self.bridge.attach(canvas, pageID: self.pageID, initial: device)
             }
         }
+        // v3.18：画布可用尺寸/底图比例实质变化（缩略栏开关、旋转、分屏、窗口尺寸变化）时，
+        // 必须把画布上的「设备坐标笔迹」按新尺寸重新还原。否则：
+        //  1) 旧尺寸下映射的笔迹直接留在新画布上 → 相对底图错位、右侧被裁；
+        //  2) 此时继续书写并用新尺寸保存，会把旧坐标笔迹归一化成错误的逻辑坐标，
+        //     污染磁盘数据，使「有缩略栏 / 隐去缩略栏 / 导出 PDF」三者版面互不一致。
+        // 正确做法：先用「旧尺寸」把画布上的最新笔迹落盘（逻辑坐标权威且尺寸无关），
+        // 再用「新尺寸」从逻辑坐标重新还原到设备坐标，并重建该页撤销基线。
+        let sizeChanged = coord.displaySize.width > 4 &&
+            (abs(coord.displaySize.width - self.displaySize.width) > 1 ||
+             abs(coord.displaySize.height - self.displaySize.height) > 1)
+        let aspectChanged = coord.backgroundAspect.map { old in
+            guard let new = self.backgroundAspect else { return true }
+            return abs(old - new) > 0.0005
+        } ?? (self.backgroundAspect != nil)
+        if (sizeChanged || aspectChanged) && self.displaySize.width > 4, self.displaySize.height > 4 {
+            // 关键：保存必须在更新快照之前，用旧尺寸归一化当前设备坐标笔迹。
+            coord.save(canvas.drawing)
+            coord.displaySize = self.displaySize
+            coord.backgroundAspect = self.backgroundAspect
+            let remapped = self.loadFitted(self.pageID, self.displaySize, self.backgroundAspect)
+            coord.didApplyDisplay = true
+            if remapped.dataRepresentation() != canvas.drawing.dataRepresentation() {
+                canvas.drawing = remapped
+                // 撤销历史里的快照都是旧设备坐标：尺寸变化后它们已失效，
+                // 若撤销会把旧坐标笔迹写回新画布并再次污染逻辑坐标，故清空后重建基线。
+                self.bridge.forgetPage(self.pageID)
+                self.bridge.attach(canvas, pageID: self.pageID, initial: remapped)
+            }
+        }
         // 更新 coordinator 快照（尺寸/比例变化时用最新值保存，保证配对）。
         if coord.displaySize.width > 4 { coord.displaySize = self.displaySize }
         coord.backgroundAspect = self.backgroundAspect
