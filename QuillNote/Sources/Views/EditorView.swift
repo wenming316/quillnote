@@ -439,8 +439,10 @@ struct EditorView: View {
                                             lineSpacing: CGFloat(nb.lineSpacing),
                                             musicSpacing: CGFloat(nb.lineSpacing) / 4)
                         } else {
-                            AssetPageBackground(page: page, store: self.documentStore)
+                            AssetPageBackground(page: page, store: self.documentStore,
+                                                zoomScale: zoomScale.wrappedValue)
                                 // 固化后 sourceFile 变化 → 强制重建背景，重新加载合成后的新图。
+                                // 注意：不要把 zoomScale 放进 id，否则每次缩放都重建视图（丢失缓存、闪白）。
                                 .id("\(page.id.uuidString)-\(page.sourceFile ?? "")")
                         }
                     }
