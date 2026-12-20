@@ -33,10 +33,10 @@ struct InkCanvasView: UIViewRepresentable {
     var lassoActive: Bool = false
     /// 双指左右滑动翻页回调：+1 下一页、-1 上一页。单指留给 PencilKit 手写。
     var onPageSwipe: ((Int) -> Void)? = nil
-    /// 整页缩放的最大倍率。原先硬编码 4 倍，按需求逐步放宽（20 → 100）。
+    /// 整页缩放的最大倍率。原先硬编码 4 倍，按需求逐步放宽（20 → 100 → 150）。
     /// 取值需有限（UIScrollView 的 contentSize 会随倍率放大，无限大会导致渲染/内存异常），
-    /// 100 倍足以放大表格小字等细节；如需再放宽只改这里一处。
-    static let maxZoomScale: CGFloat = 100.0
+    /// 150 倍足以放大表格小字等细节；如需再放宽只改这里一处。
+    static let maxZoomScale: CGFloat = 150.0
 
     /// 双指捏合整页缩放：1x~maxZoomScale（PencilKit 原生 scroll zoom，笔迹坐标不变）。
     var zoomEnabled: Bool = true

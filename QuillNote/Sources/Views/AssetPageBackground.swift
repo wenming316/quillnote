@@ -7,6 +7,7 @@ import UIKit
 /// v3.01：PDF 是矢量素材，原先固定渲染成 1400px 位图，放大后可看到拉伸模糊。
 /// 现按整页缩放档位动态提高渲染分辨率（PDF 页特有；图片页本就是原图不再重采样），
 /// 后台渲染 + 档位量化避免手势过程中反复重绘，旧图保留到新图就绪防止闪白。
+/// v3.02：档位上限由 4 档（5600px）提高到 6 档（8400px），配合缩放上限提升。
 struct AssetPageBackground: View {
     let page: Page
     let store: DocumentStore
@@ -14,11 +15,11 @@ struct AssetPageBackground: View {
     var zoomScale: CGFloat = 1
     @State private var image: UIImage?
 
-    /// 把缩放量化到 1–4 档，只有跨档才重渲染，避免捏合过程中每帧重绘 PDF。
-    /// 每档基准 1400px，最高 4 档=5600px（再高占用内存过多，收益有限）。
-    /// Int 转换对正倍率即向下取整：1.0~1.9→1，2.0~2.9→2，3.0~3.9→3，≥4→4。
+    /// 把缩放量化到 1–6 档，只有跨档才重渲染，避免捏合过程中每帧重绘 PDF。
+    /// 每档基准 1400px，最高 6 档=8400px（再高占用内存过多，收益有限）。
+    /// Int 转换对正倍率即向下取整：1.0~1.9→1，2.0~2.9→2，…，≥6→6。
     private var renderLevel: Int {
-        min(max(Int(zoomScale), 1), 4)
+        min(max(Int(zoomScale), 1), 6)
     }
 
     var body: some View {
