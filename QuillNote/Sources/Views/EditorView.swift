@@ -579,8 +579,6 @@ struct EditorView: View {
                         pageID: page.id,
                         store: imgStore,
                         imageMode: self.imageMode && !self.lassoActive && !self.textMode,
-                        // 文档页画布铺满，需把图片归一化坐标锚定到 docFrame；空白页无需偏移。
-                        contentFrame: isBlankPage ? nil : docFrame,
                         selectedID: self.$selectedImageID,
                         onChange: { changed in
                             imgStore.update(changed)
@@ -596,7 +594,9 @@ struct EditorView: View {
                                 self.cropTarget = item
                                 self.cropSourceImage = img
                             }
-                        }
+                        },
+                        // 文档页画布铺满，需把图片归一化坐标锚定到 docFrame；空白页无需偏移。
+                        contentFrame: isBlankPage ? nil : docFrame
                     )
                     .id(page.id)
                     .scaleEffect(zoomScale.wrappedValue, anchor: .topLeading)
