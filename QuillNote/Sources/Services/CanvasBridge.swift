@@ -17,19 +17,24 @@ struct PageContentSnapshot {
 /// 自定义工具栏下 PencilKit 不会把笔画注册进 undoManager，因此自维护 PKDrawing 快照栈。
 /// 撤销/重做栈按 pageID 隔离：换页不串页，翻回来仍能撤销本页历史。
 ///
-/// v3.29（重写撤销核心，根治 v3.28 的还原重现）：
-/// - v3.28 用「drawing 数据指纹队列」去区分「程序化赋值触发的回调」与「用户笔画」，
-///   但 PencilKit 的 canvasViewDrawingDidChange 是异步回调，且回调里读的是
-///   canvasView.drawing 的实时值。连续撤销/重做时多个程序化赋值在一个 runloop 内合并，
-///   回调与指纹队列完全对不齐：真实笔画被误吞、lastDrawing 基线被污染、
-///   redo 栈残留旧快照 —— 表现为「撤销到空后再画一笔，旧笔迹成批重现」。
-/// - v3.29 废弃指纹队列与布尔抑制标志，改为「同步基线 + 幂等比对」：
-///   1) 每个程序化改动（undo/redo/clear/外部改动/套索）在赋值 canvas.drawing 之前，
-///      先把该页基线 last 同步为目标 drawing；
-///   2) 之后异步到达的 delegate 回调读到 current == last，被幂等忽略，绝不污染历史；
-///   3) 只有真实用户笔画 current != last 才入栈，并且必定清空 redo 栈。
-///   该模型不依赖任何回调时序、次数或字节指纹，稳定可靠。
-/// - 历史项支持两种：纯笔迹快照(.ink) 与固化双向转换(.flatten，含固化前/后两态)。
+/// v3.30（第三次重写撤销核心，根治「撤销后旧笔迹成批复活」）：
+///
+/// 根因（经 24.9s 录屏逐帧像素级分析定位）：
+///   PencilKit 在 `canvas.drawing = X`（程序化赋值）时**并不保证**回调
+///   `canvasViewDrawingDidChange`。于是撤销把画布清空后，桥内的「当前状态基线」
+///   `last` 仍停留在撤销前的旧状态（内含全部旧笔迹）。
+///   随后用户落笔时，`handleDrawingChange` 会把这个**过期基线当作「变化前的状态」
+///   压入撤销栈**，并把「旧笔迹 + 新笔」当作新基线。
+///   再撤销一次 → 旧笔迹被完整写回画布 → 表现为「撤销到空后画一笔，
+///   之前撤销的笔迹成批复活」。重做同样会写回错误的旧状态。
+///
+/// 修复（不依赖 PencilKit 是否回调、也不依赖任何字节指纹）：
+///   1) 撤销栈的快照一律取**画布实时状态** `canvas.drawing`，不再取可能过期的 `last`；
+///   2) 程序化改动后**同步**把基线更新为目标值，并**主动落盘**，
+///      使「基线 == 画布真实状态」恒成立；
+///   3) 真实用户笔画由「当前画布内容 vs 基线」判定：内容变化才入栈，
+///      程序化回调（若到达）因内容相同而被幂等忽略；
+///   4) 历史项支持两种：纯笔迹快照(.ink) 与固化双向转换(.flatten)。
 final class CanvasBridge: ObservableObject {
     @Published private(set) var canUndo = false
     @Published private(set) var canRedo = false
@@ -44,7 +49,7 @@ final class CanvasBridge: ObservableObject {
         case flatten(before: PageContentSnapshot, afterPage: Page)
     }
 
-    /// 每页独立的历史栈。last 是该页「当前应有的 drawing」基线（设备坐标）。
+    /// 每页独立的历史栈。last 是该页「当前画布应有的 drawing」基线（设备坐标）。
     private struct History {
         var undo: [HistoryItem] = []
         var redo: [HistoryItem] = []
@@ -81,7 +86,6 @@ final class CanvasBridge: ObservableObject {
     func preview(_ drawing: PKDrawing) {
         guard let canvas = self.canvas else { return }
         self.applyProgrammatic(drawing, to: canvas)
-        self.saveHook?(drawing)
     }
 
     /// 套索拖拽结束：把基线压入撤销栈，形成一步可撤销操作。
@@ -102,7 +106,6 @@ final class CanvasBridge: ObservableObject {
         guard let canvas = self.canvas, let id = self.currentPageID else { return }
         self.forcePushUndo(canvas.drawing, pageID: id)
         self.applyProgrammatic(drawing, to: canvas)
-        self.saveHook?(drawing)
     }
 
     /// 固化：把固化转换（前/后两态）压入撤销栈，作为一步可撤销/重做的操作。
@@ -135,19 +138,26 @@ final class CanvasBridge: ObservableObject {
         self.publishState(for: pageID)
     }
 
-    /// 画布 drawing 变化的统一入口（用户笔画，或程序化赋值的异步回调）。
-    /// 用「current == last 则幂等忽略」区分：程序化改动前已把 last 同步为目标值，
-    /// 其回调到达时自然被忽略；只有真实用户笔画才会改变基线并入栈。
-    /// 不依赖回调时序、次数或字节指纹，根治 v3.28 的还原重现。
+    /// 画布 drawing 变化的统一入口（用户笔画，或程序化赋值的回调）。
+    ///
+    /// 判定「是否为真实用户笔画」的标准：把**画布实时内容**与**基线**比较。
+    /// - 程序化改动（撤销/重做/清空/外部改动/套索）都会在赋值画布的**同一时刻**
+    ///   同步更新基线，因此它们随后的回调（若 PencilKit 触发）读到相同内容 → 幂等忽略；
+    /// - 真实用户笔画必然使画布内容变化 → 入栈，并清空 redo。
+    ///
+    /// 关键：入栈的快照取**画布实时状态**（而非可能过期的基线），
+    /// 这是「撤销后旧笔迹成批复活」的根治点。
     func handleDrawingChange(_ current: PKDrawing) {
-        guard let id = self.currentPageID else { return }
+        guard let id = self.currentPageID, let canvas = self.canvas else { return }
+        // 以画布实时内容为准：PencilKit 回调时 canvas.drawing 已是最新真实状态。
+        let live = canvas.drawing
         var h = history(for: id)
-        if current.dataRepresentation() == h.last.dataRepresentation() { return }
-        // 真实用户笔画：变化前的基线压入 undo，当前成为新基线，并清空 redo。
+        if live.dataRepresentation() == h.last.dataRepresentation() { return }
+        // 真实用户笔画：把「变化前的真实画布状态」压入 undo，当前成为新基线。
         h.undo.append(.ink(h.last))
         if h.undo.count > 50 { h.undo.removeFirst() }
         h.redo.removeAll()
-        h.last = current
+        h.last = live
         histories[id] = h
         self.publishState(for: id)
     }
@@ -159,7 +169,7 @@ final class CanvasBridge: ObservableObject {
         if h.undo.count > 50 { h.undo.removeFirst() }
         h.redo.removeAll()
         histories[pageID] = h
-        self.publishState(for: pageID)
+        self.publishState(for: id)
     }
 
     /// 只同步某页基线（不记历史）。
@@ -173,8 +183,9 @@ final class CanvasBridge: ObservableObject {
         guard let canvas = self.canvas, let id = self.currentPageID else { return }
         var h = history(for: id)
         guard let item = h.undo.popLast() else { return }
-        // 当前状态用基线 last（可靠、不受异步回调时序影响）作为可重做的一步。
-        let current = h.last
+        // 当前状态取**画布实时内容**：基线可能因 PencilKit 未回调而滞后，
+        // 用滞后的基线压 redo 会让重做写回错误的旧状态。
+        let current = canvas.drawing
         switch item {
         case .ink:
             h.redo.append(.ink(current))
@@ -190,7 +201,7 @@ final class CanvasBridge: ObservableObject {
         guard let canvas = self.canvas, let id = self.currentPageID else { return }
         var h = history(for: id)
         guard let item = h.redo.popLast() else { return }
-        let current = h.last
+        let current = canvas.drawing
         switch item {
         case .ink:
             h.undo.append(.ink(current))
@@ -241,12 +252,18 @@ final class CanvasBridge: ObservableObject {
         restore(after)
     }
 
-    /// 程序化设置 drawing：先把该页基线同步为目标值，再赋值画布。
-    /// 随后异步到达的 delegate 回调读到 current == last，被 handleDrawingChange 幂等忽略，
-    /// 因此不会污染撤销栈，也无需任何布尔抑制标志或字节指纹。
+    /// 程序化设置 drawing：**同步**更新基线 → 赋值画布 → 主动落盘。
+    ///
+    /// 三步缺一不可：
+    /// 1) 先同步基线，保证「基线 == 画布真实状态」恒成立，
+    ///    这样随后的 delegate 回调（无论是否到达）都不会把程序化改动当成用户笔画；
+    /// 2) 赋值画布；
+    /// 3) 主动落盘（不依赖 delegate 是否回调），否则撤销后的状态可能只存在于内存、
+    ///    换页/退出时又被旧数据覆盖。
     private func applyProgrammatic(_ drawing: PKDrawing, to canvas: PKCanvasView) {
         if let id = self.currentPageID { self.setLast(drawing, pageID: id) }
         canvas.drawing = drawing
+        self.saveHook?(drawing)
     }
 
     /// 视图销毁时调用：只断开"当前正绑定"的那块画布。

@@ -146,6 +146,9 @@ struct InkCanvasView: UIViewRepresentable {
             coord.didApplyDisplay = true
             if device.dataRepresentation() != canvas.drawing.dataRepresentation() {
                 canvas.drawing = device
+                // v3.30：程序化赋值后必须同步桥的基线与落盘，
+                // 否则桥内基线仍停留在旧状态，后续用户落笔会把过期基线压入撤销栈，
+                // 造成「撤销后旧笔迹成批复活」（与 v3.30 修复的根因同源）。
                 self.bridge.attach(canvas, pageID: self.pageID, initial: device)
             }
         }
@@ -175,6 +178,8 @@ struct InkCanvasView: UIViewRepresentable {
                 // 撤销历史里的快照都是旧设备坐标：尺寸变化后它们已失效，
                 // 若撤销会把旧坐标笔迹写回新画布并再次污染逻辑坐标，故清空后重建基线。
                 self.bridge.forgetPage(self.pageID)
+                // v3.30：attach 会把基线同步为 remapped（= 画布真实状态），
+                // 保证随后的 delegate 回调不会污染历史。
                 self.bridge.attach(canvas, pageID: self.pageID, initial: remapped)
             }
         }
