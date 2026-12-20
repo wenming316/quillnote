@@ -151,7 +151,8 @@ final class CanvasBridge: ObservableObject {
     /// 字节与 drawing 是否等价（字节相同，或几何等价）。
     private static func dataMatches(_ data: Data, _ drawing: PKDrawing) -> Bool {
         if data == drawing.dataRepresentation() { return true }
-        guard let restored = PKDrawing(data: data) else { return false }
+        // PKDrawing(data:) 是抛错初始化器（init(data:) throws），失败即字节非法。
+        guard let restored = try? PKDrawing(data: data) else { return false }
         return self.isEquivalent(restored, drawing)
     }
 
@@ -251,7 +252,7 @@ final class CanvasBridge: ObservableObject {
         let liveData = live.dataRepresentation()
         var h = history(for: id)
         let baseData = h.lastData
-        let baseDrawing = baseData.flatMap { PKDrawing(data: $0) }
+        let baseDrawing = baseData.flatMap { try? PKDrawing(data: $0) }
 
         // A) 与基线等价 —— 幂等忽略（仅把基线对齐画布真实内容）。
         if let baseData, liveData == baseData {
@@ -268,7 +269,7 @@ final class CanvasBridge: ObservableObject {
         if let pending = self.pendingProgrammatic {
             // B) 与程序化改动的期望状态等价 —— 这是「我自己的改动」的回声。
             // 绝不能入历史（否则撤销栈被重复条目塞满），也绝不能清空 redo。
-            if let target = PKDrawing(data: pending.target), Self.isEquivalent(live, target) {
+            if let target = try? PKDrawing(data: pending.target), Self.isEquivalent(live, target) {
                 self.pendingProgrammatic = nil
                 h.lastData = liveData
                 histories[id] = h
@@ -277,7 +278,7 @@ final class CanvasBridge: ObservableObject {
             // C) 读到的仍是赋值前的旧状态 —— 画布尚未完成本次替换（滞后读取）。
             // 忽略这次回调，等真正的回声/用户笔画到达再处理。
             if let previous = pending.previous,
-               let prevDrawing = PKDrawing(data: previous),
+               let prevDrawing = try? PKDrawing(data: previous),
                Self.isEquivalent(live, prevDrawing) {
                 return
             }
@@ -398,7 +399,7 @@ final class CanvasBridge: ObservableObject {
                        pageID: UUID, direction: ApplyDirection) {
         switch item {
         case .ink(let data):
-            guard let drawing = PKDrawing(data: data) else { return }
+            guard let drawing = try? PKDrawing(data: data) else { return }
             self.applyProgrammatic(drawing, to: canvas)
         case .flatten(let before, let afterPage):
             // 固化撤销 → 恢复固化前快照；重做 → 施加固化后状态（新底图 + 清空标注层）。
