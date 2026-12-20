@@ -7,9 +7,9 @@ import Foundation
 /// - 重大更新：  +1.00  → 1.10 → 2.00
 enum AppVersion {
     /// 主版本。
-    static let major = 2
+    static let major = 3
     /// 次版本（百分位，00–99）。
-    static let minor = 99
+    static let minor = 0
 
     /// 完整版本号，如 "1.00"。
     static let number: String = String(format: "%d.%02d", major, minor)
@@ -28,6 +28,10 @@ struct AppRelease: Identifiable {
 /// 每条只列该版本新增的主要功能与关键变化。
 enum ReleaseHistory {
     static let items: [AppRelease] = [
+        AppRelease(version: "3.00", highlights: [
+            "文档页面放大倍率再次提升，整页缩放上限由 20 倍提高到 100 倍，表格小字等细节可看得更清楚",
+            "缩放上限保持为可调常量，笔迹坐标、导出对齐与跨设备恢复逻辑不受影响"
+        ]),
         AppRelease(version: "2.99", highlights: [
             "取消文档页面放大倍率过低限制，整页缩放上限由 4 倍提升到 20 倍，可更精细查看底图与笔迹",
             "缩放上限改为可调常量，笔迹坐标、导出对齐与跨设备恢复逻辑不受影响"
