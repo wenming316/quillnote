@@ -9,7 +9,7 @@ enum AppVersion {
     /// 主版本。
     static let major = 3
     /// 次版本（百分位，00–99）。
-    static let minor = 30
+    static let minor = 32
 
     /// 完整版本号，如 "1.00"。
     static let number: String = String(format: "%d.%02d", major, minor)
@@ -28,6 +28,11 @@ struct AppRelease: Identifiable {
 /// 每条只列该版本新增的主要功能与关键变化。
 enum ReleaseHistory {
     static let items: [AppRelease] = [
+        AppRelease(version: "3.32", highlights: [
+            "根治「撤销一次吃掉整批笔画」：撤销历史按笔画逐条重建，一次撤销恰好去掉一笔",
+            "根治「已撤销的旧笔迹成批复活」：撤销/重做快照改存不可变字节，不再被 PencilKit 原地改写",
+            "根治「重做永远失效」：程序化回声按三态判定，不再误判为用户笔画而清空重做栈"
+        ]),
         AppRelease(version: "3.30", highlights: [
             "根治「撤销后旧笔迹成批复活」：撤销栈快照一律取画布实时状态，程序化改动后同步基线并主动落盘，不再依赖 PencilKit 是否回调",
             "撤销到空后再次标记只出现新笔画，被撤销的旧笔迹不再复活；重做也写回正确状态",

@@ -119,7 +119,9 @@ struct InkCanvasView: UIViewRepresentable {
         // 注入落盘回调：供套索/插入等程序化改动复用同一保存路径（携带可靠尺寸+比例）。
         self.bridge.saveHook = { drawing in coord.save(drawing) }
         // 建立该页撤销基线：加载的笔迹作为起点，不进入撤销栈；历史按 pageID 隔离。
-        self.bridge.attach(canvas, pageID: self.pageID, initial: initial)
+        // v3.31：基线取画布真实回读值（attach 内部读 canvas.drawing），
+        // 不用外部构造的 drawing —— PencilKit 会内部归一化，只有回读值才与画布一致。
+        self.bridge.attach(canvas, pageID: self.pageID)
         canvas.isUserInteractionEnabled = !self.lassoActive
         // 双指滑动翻页：通过 delegate 的 shouldBegin 判定触点数，单指完全留给手写。
         let pan = UIPanGestureRecognizer(target: coord,
@@ -149,7 +151,8 @@ struct InkCanvasView: UIViewRepresentable {
                 // v3.30：程序化赋值后必须同步桥的基线与落盘，
                 // 否则桥内基线仍停留在旧状态，后续用户落笔会把过期基线压入撤销栈，
                 // 造成「撤销后旧笔迹成批复活」（与 v3.30 修复的根因同源）。
-                self.bridge.attach(canvas, pageID: self.pageID, initial: device)
+                // v3.31：attach 内部直接取画布回读值作为基线，无需外部传入 drawing。
+                self.bridge.attach(canvas, pageID: self.pageID)
             }
         }
         // v3.18：画布可用尺寸/底图比例实质变化（缩略栏开关、旋转、分屏、窗口尺寸变化）时，
@@ -178,9 +181,9 @@ struct InkCanvasView: UIViewRepresentable {
                 // 撤销历史里的快照都是旧设备坐标：尺寸变化后它们已失效，
                 // 若撤销会把旧坐标笔迹写回新画布并再次污染逻辑坐标，故清空后重建基线。
                 self.bridge.forgetPage(self.pageID)
-                // v3.30：attach 会把基线同步为 remapped（= 画布真实状态），
-                // 保证随后的 delegate 回调不会污染历史。
-                self.bridge.attach(canvas, pageID: self.pageID, initial: remapped)
+                // v3.32：attach 内部直接取画布回读值作为基线（不可变字节），
+                // 保证随后的 delegate 回声不会污染历史。
+                self.bridge.attach(canvas, pageID: self.pageID)
             }
         }
         // 更新 coordinator 快照（尺寸/比例变化时用最新值保存，保证配对）。
