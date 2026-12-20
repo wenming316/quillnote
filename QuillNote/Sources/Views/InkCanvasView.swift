@@ -33,7 +33,12 @@ struct InkCanvasView: UIViewRepresentable {
     var lassoActive: Bool = false
     /// 双指左右滑动翻页回调：+1 下一页、-1 上一页。单指留给 PencilKit 手写。
     var onPageSwipe: ((Int) -> Void)? = nil
-    /// 双指捏合整页缩放：1x~4x（PencilKit 原生 scroll zoom，笔迹坐标不变）。
+    /// 整页缩放的最大倍率。原先硬编码 4 倍，现按需求扩大，取消过低限制。
+    /// 取值需有限（UIScrollView 的 contentSize 会随倍率放大，无限大会导致渲染/内存异常），
+    /// 20 倍足以满足精细查看；如需再放宽只改这里一处。
+    static let maxZoomScale: CGFloat = 20.0
+
+    /// 双指捏合整页缩放：1x~maxZoomScale（PencilKit 原生 scroll zoom，笔迹坐标不变）。
     var zoomEnabled: Bool = true
     /// 复位缩放令牌：父视图递增此值将画布缩放回 1x。
     var resetZoomToken: Int = 0
@@ -80,7 +85,7 @@ struct InkCanvasView: UIViewRepresentable {
         // 因此不影响导出对齐与笔迹落盘。
         canvas.isScrollEnabled = self.zoomEnabled
         canvas.minimumZoomScale = 1.0
-        canvas.maximumZoomScale = self.zoomEnabled ? 4.0 : 1.0
+        canvas.maximumZoomScale = self.zoomEnabled ? Self.maxZoomScale : 1.0
         coord.lastResetToken = self.resetZoomToken
         coord.lastConfig = self.config
         // 注入落盘回调：供套索/插入等程序化改动复用同一保存路径（携带可靠尺寸+比例）。

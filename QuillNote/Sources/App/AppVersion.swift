@@ -9,7 +9,7 @@ enum AppVersion {
     /// 主版本。
     static let major = 2
     /// 次版本（百分位，00–99）。
-    static let minor = 98
+    static let minor = 99
 
     /// 完整版本号，如 "1.00"。
     static let number: String = String(format: "%d.%02d", major, minor)
@@ -28,6 +28,10 @@ struct AppRelease: Identifiable {
 /// 每条只列该版本新增的主要功能与关键变化。
 enum ReleaseHistory {
     static let items: [AppRelease] = [
+        AppRelease(version: "2.99", highlights: [
+            "取消文档页面放大倍率过低限制，整页缩放上限由 4 倍提升到 20 倍，可更精细查看底图与笔迹",
+            "缩放上限改为可调常量，笔迹坐标、导出对齐与跨设备恢复逻辑不受影响"
+        ]),
         AppRelease(version: "2.98", highlights: [
             "修复自签证书 / 内网 IP / 非标端口 HTTPS 被 iOS ATS 在底层拦截导致 -1200 SSL 错误的问题",
             "Info.plist 增加 ATS 例外，Safari 可连通的 WebDAV 地址现在也可在 App 内连接"
