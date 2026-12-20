@@ -266,8 +266,8 @@ struct EditorView: View {
             self.textStore.rebind(directory: dir)
             self.imageStore.rebind(directory: dir)
             // v3.28：注入整页快照恢复闭包，供撤销/重做「固化」时还原 page + ink/text/image。
-            self.bridge.restorePageSnapshot = { [weak self] snap in
-                self?.restorePageContentSnapshot(snap)
+            self.bridge.restorePageSnapshot = { snap in
+                self.restorePageContentSnapshot(snap)
             }
             self.load()
         }
