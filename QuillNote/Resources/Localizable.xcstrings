@@ -3663,6 +3663,28 @@
           }
         }
       }
+    },
+    "系统笔": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统笔"
+          }
+        }
+      }
+    },
+    "经典笔": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "经典笔"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

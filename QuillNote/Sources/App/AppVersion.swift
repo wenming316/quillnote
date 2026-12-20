@@ -9,7 +9,7 @@ enum AppVersion {
     /// 主版本。
     static let major = 3
     /// 次版本（百分位，00–99）。
-    static let minor = 3
+    static let minor = 13
 
     /// 完整版本号，如 "1.00"。
     static let number: String = String(format: "%d.%02d", major, minor)
@@ -28,6 +28,10 @@ struct AppRelease: Identifiable {
 /// 每条只列该版本新增的主要功能与关键变化。
 enum ReleaseHistory {
     static let items: [AppRelease] = [
+        AppRelease(version: "3.13", highlights: [
+            "新增「系统笔 / 经典笔」双模式：系统笔接入原生 PKToolPicker，得到 iPhone 自带标记同款工具条与原笔迹效果（水彩笔/钢笔/铅笔/荧光笔、原生压感）",
+            "经典笔保留自研工具栏全部定制（手形浏览、粗细滑块、压感/笔锋档位）；模式可随时切换并记住选择，笔迹坐标与导出对齐不变"
+        ]),
         AppRelease(version: "3.03", highlights: [
             "画笔粗细档位由 4 档扩展到 8 档（含 0.5 点极细笔到 32 点粗笔），页面放大后可选用更细的笔划",
             "新增粗细滑块 + 数值实时调节（0.5–64 点），放宽笔宽下限钳制，适应不同页面放大比例"

@@ -14,6 +14,9 @@ struct EditorView: View {
 
     @State private var currentPageIndex: Int = 0
     @State private var config = PenConfig()
+    /// 画笔模式：true 用系统原生 PKToolPicker（原笔迹效果），false 用自研 InkToolbar（含手形/粗细滑块等定制）。
+    /// 持久化用户选择，跨会话保留。
+    @AppStorage("qn.systemInkMode") private var systemInkMode = false
     @State private var showPageList = false
     @State private var showTemplatePicker = false
     @State private var showTemplateGallery = false
@@ -306,6 +309,26 @@ struct EditorView: View {
                     self.resetZoomToken += 1
                 }
 
+                // 画笔模式切换：系统原生笔（原笔迹效果） ↔ 经典自研工具栏（手形/粗细滑块等）。
+                self.toolButton(icon: self.systemInkMode ? "paintbrush.fill" : "pencil.circle",
+                                label: self.systemInkMode ? String(localized: "系统笔")
+                                                          : String(localized: "经典笔"),
+                                active: self.systemInkMode) {
+                    self.systemInkMode.toggle()
+                }
+                // 系统画笔模式下底部自研工具栏隐藏，这里补回撤销/重做/清空。
+                if self.systemInkMode {
+                    self.toolButton(icon: "arrow.uturn.backward", label: String(localized: "撤销")) {
+                        self.bridge.undo()
+                    }
+                    self.toolButton(icon: "arrow.uturn.forward", label: String(localized: "重做")) {
+                        self.bridge.redo()
+                    }
+                    self.toolButton(icon: "trash", label: String(localized: "清空")) {
+                        self.bridge.clear()
+                    }
+                }
+
                 self.toolButton(icon: "sidebar.left", label: String(localized: "缩略栏"),
                                 active: self.showThumbnails) {
                     self.showThumbnails.toggle()
@@ -456,6 +479,7 @@ struct EditorView: View {
                         bridge: self.bridge,
                         displaySize: canvasGeo.size,
                         backgroundAspect: bgAspect,
+                        systemToolMode: self.systemInkMode,
                         // 纯文件 IO 闭包：只捕获局部 ink 快照，绝不捕获 self。
                         // 该闭包会在视图销毁（返回/换页）时由 dismantleUIView 调用。
                         // displaySize 来自 GeometryReader（可靠），用于把设备坐标笔迹
@@ -545,22 +569,30 @@ struct EditorView: View {
                 .clipped()
                 } // GeometryReader
 
-                Divider()
-                InkToolbar(
-                    config: self.$config,
-                    canUndo: self.bridge.canUndo,
-                    canRedo: self.bridge.canRedo,
-                    onUndo: { self.bridge.undo() },
-                    onRedo: { self.bridge.redo() },
-                    onClear: { self.bridge.clear() }
-                )
+                // 经典模式：自研工具栏（手形/粗细滑块/压感/笔锋等全部定制）。
+                // 系统画笔模式：PKToolPicker 是系统浮层工具条，已占据底部，隐藏自研工具栏避免重叠。
+                if !self.systemInkMode {
+                    Divider()
+                    InkToolbar(
+                        config: self.$config,
+                        canUndo: self.bridge.canUndo,
+                        canRedo: self.bridge.canRedo,
+                        onUndo: { self.bridge.undo() },
+                        onRedo: { self.bridge.redo() },
+                        onClear: { self.bridge.clear() }
+                    )
+                }
             }
         }
         .safeAreaInset(edge: .top) {
             self.topToolStrip()
         }
         .safeAreaInset(edge: .bottom) {
-            self.pageNavigationBar(pageCount: nb.pages.count)
+            // 系统画笔模式：PKToolPicker 是底部系统浮层，隐藏翻页条避免两条工具栏重叠。
+            // 翻页仍可由左侧缩略栏、顶部"页面"按钮或双指滑动完成。
+            if !self.systemInkMode {
+                self.pageNavigationBar(pageCount: nb.pages.count)
+            }
         }
         .sheet(isPresented: self.$showBookmarkJump) {
             if let nb = self.notebook {

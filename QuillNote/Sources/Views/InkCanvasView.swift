@@ -2,6 +2,19 @@ import SwiftUI
 import PencilKit
 import UIKit
 
+/// 系统画笔模式专用画布：必须等画布真正加入 window 后才能申请第一响应者，
+/// 否则 makeUIView 阶段 canvas 尚未上树，becomeFirstResponder() 会失败，
+/// 系统工具条（PKToolPicker）就不会显示。didMoveToWindow 是可靠的时机。
+final class PickerAwareCanvas: PKCanvasView {
+    var wantsFirstResponderOnWindow = false
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if self.window != nil, self.wantsFirstResponderOnWindow {
+            self.becomeFirstResponder()
+        }
+    }
+}
+
 /// PencilKit 画布的 SwiftUI 包装（防丢失版）。
 /// 关键：coordinator 自己持有 save 闭包（创建时快照，稳定），
 /// 并在 dismantleUIView（退出/换页销毁）时强制落盘，杜绝笔迹丢失。
@@ -40,6 +53,9 @@ struct InkCanvasView: UIViewRepresentable {
 
     /// 双指捏合整页缩放：1x~maxZoomScale（PencilKit 原生 scroll zoom，笔迹坐标不变）。
     var zoomEnabled: Bool = true
+    /// 系统画笔模式：true 时由系统 PKToolPicker 管理工具与压感（原生墨水），
+    /// 不再用 config.makeTool() 覆盖 canvas.tool；false 时用自研 InkToolbar 配置。
+    var systemToolMode: Bool = false
     /// 复位缩放令牌：父视图递增此值将画布缩放回 1x。
     var resetZoomToken: Int = 0
     /// 缩放/平移同步回调：把画布内部 zoom 视图的缩放倍率与视觉原点回传给父视图，
@@ -48,7 +64,7 @@ struct InkCanvasView: UIViewRepresentable {
     var onZoom: ((CGFloat, CGPoint) -> Void)? = nil
 
     func makeUIView(context: Context) -> PKCanvasView {
-        let canvas = PKCanvasView()
+        let canvas = PickerAwareCanvas()
         let coord = context.coordinator
         // 把可靠的尺寸快照交给 coordinator：此后所有 save 都用这一组值，
         // 与加载时的还原尺寸严格配对，保证 toLogical/toDevice 互逆。
@@ -71,12 +87,24 @@ struct InkCanvasView: UIViewRepresentable {
         canvas.drawing = initial
         // 手形浏览态：.pencilOnly 让手指触摸不产生笔迹，仅用于滚动/平移/翻页；
         // Apple Pencil 仍可直接书写。书写工具态：.anyInput 手指与 Pencil 均可写。
-        canvas.drawingPolicy = (self.config.kind == .hand) ? .pencilOnly : .anyInput
+        // 系统画笔模式交还给系统默认（.anyInput），让系统工具条的"仅 Pencil"开关生效。
+        canvas.drawingPolicy = (!self.systemToolMode && self.config.kind == .hand)
+            ? .pencilOnly : .anyInput
         canvas.backgroundColor = .clear
         canvas.isOpaque = false
         // 显式裁剪：放大后 UIScrollView 内容不得溢出画布区域，避免覆盖/拦截左侧缩略栏的触摸。
         canvas.clipsToBounds = true
-        canvas.tool = self.config.makeTool()
+        // 系统画笔模式：工具由 PKToolPicker 管理，不施加自研 config；
+        // 经典模式：套用自研配置。
+        if self.systemToolMode {
+            coord.systemMode = true
+            Coordinator.systemPicker.setVisible(true, forFirstResponder: canvas)
+            Coordinator.systemPicker.addObserver(canvas)
+            // 画布此刻尚未加入 window，申请第一响应者会失败；交由 didMoveToWindow  reliable 触发。
+            (canvas as? PickerAwareCanvas)?.wantsFirstResponderOnWindow = true
+        } else {
+            canvas.tool = self.config.makeTool()
+        }
         canvas.delegate = context.coordinator
         canvas.alwaysBounceVertical = false
         canvas.bouncesZoom = false
@@ -127,8 +155,29 @@ struct InkCanvasView: UIViewRepresentable {
         coord.loadFitted = self.loadFitted
         if self.displaySize.width > 4 { self.bridge.currentDisplaySize = self.displaySize }
 
+        // 模式切换：经典 ↔ 系统画笔。
+        if coord.systemMode != self.systemToolMode {
+            coord.systemMode = self.systemToolMode
+            if self.systemToolMode {
+                // 切到系统画笔：显示系统工具条、关联此画布。
+                // 此时画布已在 window 中，可直接申请第一响应者。
+                Coordinator.systemPicker.setVisible(true, forFirstResponder: canvas)
+                Coordinator.systemPicker.addObserver(canvas)
+                canvas.becomeFirstResponder()
+                (canvas as? PickerAwareCanvas)?.wantsFirstResponderOnWindow = true
+            } else {
+                // 切回经典：隐藏系统工具条、移除观察，恢复自研工具配置。
+                (canvas as? PickerAwareCanvas)?.wantsFirstResponderOnWindow = false
+                Coordinator.systemPicker.removeObserver(canvas)
+                Coordinator.systemPicker.setVisible(false, forFirstResponder: canvas)
+                canvas.tool = self.config.makeTool()
+                canvas.drawingPolicy = (self.config.kind == .hand) ? .pencilOnly : .anyInput
+                coord.lastConfig = self.config
+            }
+        }
         // 仅在工具配置变化时换笔；绝不在这里回写 drawing（避免覆盖用户笔迹）。
-        if coord.lastConfig != self.config {
+        // 系统画笔模式下完全跳过，避免覆盖用户刚在系统工具条选好的笔。
+        if !self.systemToolMode && coord.lastConfig != self.config {
             canvas.tool = self.config.makeTool()
             canvas.drawingPolicy = (self.config.kind == .hand) ? .pencilOnly : .anyInput
             coord.lastConfig = self.config
@@ -153,6 +202,11 @@ struct InkCanvasView: UIViewRepresentable {
     /// 否则会在 SwiftUI 销毁视图的过程中触发 AttributeGraph 更新而闪退。
     static func dismantleUIView(_ canvas: PKCanvasView, coordinator: Coordinator) {
         coordinator.save(canvas.drawing)
+        // 系统画笔模式：移除该画布的观察；工具条本身保留单例，由下一页绑定。
+        // 只操作 UIKit 对象，不触碰任何 SwiftUI 状态，避免销毁期 AttributeGraph 冲突。
+        if coordinator.systemMode {
+            Coordinator.systemPicker.removeObserver(canvas)
+        }
         // 带画布身份校验：只断开当前正绑定的画布，避免换页时旧画布误清新画布引用。
         coordinator.bridge.detachQuietly(canvas)
     }
@@ -169,6 +223,12 @@ struct InkCanvasView: UIViewRepresentable {
     }
 
     final class Coordinator: NSObject, PKCanvasViewDelegate, UIGestureRecognizerDelegate {
+        /// 系统画笔工具条：全 App 单例（每 window 一个即可，随第一响应者切换绑定画布）。
+        /// 用 static 而非实例，避免换页/多画布时反复创建工具条导致浮层叠加。
+        static let systemPicker: PKToolPicker = PKToolPicker()
+        /// 当前画布是否处于系统画笔模式（用于 updateUIView 检测模式切换）。
+        var systemMode: Bool = false
+
         let pageID: UUID
         let bridge: CanvasBridge
         /// 注入的磁盘保存：把「当前设备坐标笔迹 + 可靠尺寸 + 底图比例」交给 InkStore 归一化。
