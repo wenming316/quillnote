@@ -9,7 +9,7 @@ enum AppVersion {
     /// 主版本。
     static let major = 3
     /// 次版本（百分位，00–99）。
-    static let minor = 18
+    static let minor = 28
 
     /// 完整版本号，如 "1.00"。
     static let number: String = String(format: "%d.%02d", major, minor)
@@ -28,6 +28,11 @@ struct AppRelease: Identifiable {
 /// 每条只列该版本新增的主要功能与关键变化。
 enum ReleaseHistory {
     static let items: [AppRelease] = [
+        AppRelease(version: "3.28", highlights: [
+            "修复撤销/重做错乱：程序化设置笔迹触发的回调改为数据指纹去重，不再污染撤销栈",
+            "撤销后再次标记不再重现已撤销内容，重做恢复正常",
+            "固化操作纳入撤销/重做：可撤销回固化前的笔迹/文字/图片与底图，也可重做"
+        ]),
         AppRelease(version: "3.18", highlights: [
             "修复缩略栏开关/窗口尺寸变化时笔迹未重映射：有缩略栏、隐去缩略栏、导出 PDF 三者版面一致",
             "画布可用尺寸变化后先用旧尺寸落盘、再按新尺寸从逻辑坐标还原笔迹，杜绝坐标污染",

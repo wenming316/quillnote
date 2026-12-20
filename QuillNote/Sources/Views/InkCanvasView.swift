@@ -230,7 +230,13 @@ struct InkCanvasView: UIViewRepresentable {
     /// 注意：此处只做纯文件保存 + 断开弱引用，绝不修改任何 @Published 状态，
     /// 否则会在 SwiftUI 销毁视图的过程中触发 AttributeGraph 更新而闪退。
     static func dismantleUIView(_ canvas: PKCanvasView, coordinator: Coordinator) {
-        coordinator.save(canvas.drawing)
+        // v3.28：固化状态切换中，旧画布的 drawing 属于旧态，禁止落盘覆盖刚恢复的数据。
+        // 用"消费一次"的方式复位标志，避免影响下一块画布。
+        if coordinator.bridge.discardCurrentCanvasSaveOnDismantle {
+            coordinator.bridge.discardCurrentCanvasSaveOnDismantle = false
+        } else {
+            coordinator.save(canvas.drawing)
+        }
         // 系统画笔模式：移除该画布的观察；工具条本身保留单例，由下一页绑定。
         // 只操作 UIKit 对象，不触碰任何 SwiftUI 状态，避免销毁期 AttributeGraph 冲突。
         if coordinator.systemMode {
@@ -291,8 +297,10 @@ struct InkCanvasView: UIViewRepresentable {
         /// 每次笔画变化：立即保存（防丢失）+ 记入撤销栈。
         /// 缩略图失效只在这里（编辑期）触发，销毁期绝不触碰 @Published。
         func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
+            // 落盘由 coordinator 直接完成（可靠，不依赖 bridge.saveHook 的注入时机）。
             self.save(canvasView.drawing)
-            self.bridge.recordChange(canvasView.drawing)
+            // v3.28：历史记录走带去重的方法，避免撤销/重做/清空的 drawing 被误记为新笔画。
+            self.bridge.handleDrawingChange(canvasView.drawing)
             self.onInkChanged?(self.pageID)
         }
 

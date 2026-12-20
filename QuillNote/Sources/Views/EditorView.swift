@@ -265,6 +265,10 @@ struct EditorView: View {
             let dir = self.library.directory(for: self.notebookID)
             self.textStore.rebind(directory: dir)
             self.imageStore.rebind(directory: dir)
+            // v3.28：注入整页快照恢复闭包，供撤销/重做「固化」时还原 page + ink/text/image。
+            self.bridge.restorePageSnapshot = { [weak self] snap in
+                self?.restorePageContentSnapshot(snap)
+            }
             self.load()
         }
     }
@@ -543,7 +547,9 @@ struct EditorView: View {
                         }
                     )
                     // 换页强制销毁重建，确保加载的是新页笔迹、旧页在 dismantle 时落盘。
-                    .id(page.id)
+                    // v3.28：sourceFile 纳入 id —— 固化/撤销固化会切换底图（sourceFile 变化），
+                    // 强制画布重建并从恢复后的逻辑笔迹重新加载，避免画布停留在旧的空/旧笔迹状态。
+                    .id("\(page.id.uuidString)|\(page.sourceFile ?? "")")
 
                     // 套索覆盖层：套索模式下接管手势与选中编辑。
                     if self.lassoActive {
@@ -962,6 +968,75 @@ struct EditorView: View {
         self.notice = String(localized: "已插入图案或签名，可用套索调整位置")
     }
 
+    /// v3.28：捕获单页完整内容快照（固化前），供撤销/重做恢复。
+    private func capturePageContentSnapshot(page: Page) -> PageContentSnapshot {
+        let ink = self.inkStore
+        let texts = self.textStore
+        let imgs = self.imageStore
+        let images = imgs.items(for: page.id).map {
+            (annotation: $0, data: imgs.imageData(for: $0))
+        }
+        return PageContentSnapshot(
+            page: page,
+            inkData: ink.rawInkData(pageID: page.id),
+            canvasData: ink.rawCanvasData(pageID: page.id),
+            inkSchemaData: ink.schemaMarkData(pageID: page.id),
+            texts: texts.items(for: page.id),
+            images: images
+        )
+    }
+
+    /// v3.28：恢复单页完整内容快照（撤销/重做固化时调用）。
+    /// 还原 page 元数据 + ink/text/image 三层；固化生成的临时底图保留（孤立文件，不影响功能）。
+    private func restorePageContentSnapshot(_ snap: PageContentSnapshot) {
+        guard var changed = self.notebook else { return }
+        let pageID = snap.page.id
+        guard let idx = changed.pages.firstIndex(where: { $0.id == pageID }) else { return }
+
+        let ink = self.inkStore
+        let texts = self.textStore
+        let imgs = self.imageStore
+
+        // 1) 笔迹：有原始字节则恢复；无（重做固化后的空态）则主动删除笔迹/schema/画布文件。
+        if let inkData = snap.inkData {
+            ink.writeRawInkData(inkData, pageID: pageID)
+            ink.writeRawCanvasData(snap.canvasData, pageID: pageID)
+            ink.writeSchemaMark(snap.inkSchemaData, pageID: pageID)
+        } else {
+            ink.remove(pageID: pageID)
+        }
+
+        // 2) 文字：先清空该页，再逐条恢复。
+        texts.remove(pageID: pageID)
+        for var t in snap.texts {
+            t.pageID = pageID
+            _ = texts.add(t)
+        }
+
+        // 3) 浮动图片：先清空该页（会删二进制），再用快照里的数据重建素材。
+        imgs.remove(pageID: pageID)
+        for (annotation, data) in snap.images {
+            guard let data, let rel = imgs.saveImageData(data) else { continue }
+            var item = annotation
+            item.pageID = pageID
+            item.assetFile = rel
+            _ = imgs.add(item)
+        }
+
+        // 4) 页面元数据还原（kind/sourceFile/sourcePage 回到固化前）。
+        var restored = snap.page
+        restored.isBookmarked = changed.pages[idx].isBookmarked
+        changed.pages[idx] = restored
+        self.library.update(changed)
+
+        // 5) 刷新缩略图与画布：sourceFile 变化会让画布 .id 变化并重新加载笔迹。
+        self.thumbCache.regenerate(page: restored, notebook: changed, inkStore: ink,
+                                   documentStore: self.documentStore,
+                                   textStore: texts, imageStore: imgs)
+        self.pageZoomScale = 1
+        self.pageZoomOrigin = .zero
+    }
+
     /// 固化标注（新旧图层合并）：把当前页的「底图 + 笔迹 + 文字 + 浮动图片」
     /// 合成为一张位图并替换该页底图，随后清空笔迹/文字/图片三层。
     /// 结果：标注永久烘焙进原文件，跨终端备份恢复搬运的是一张完整图，
@@ -980,6 +1055,8 @@ struct EditorView: View {
         }
 
         self.isFlattening = true
+        // v3.28：固化前捕获整页完整快照，供撤销/重做恢复。
+        let beforeSnapshot = self.capturePageContentSnapshot(page: page)
         // 捕获值快照到后台合成（UIKit 绘图可在后台线程），主线程回写。
         let docs = self.documentStore
         let texts = self.textStore
@@ -1005,7 +1082,9 @@ struct EditorView: View {
                     // 换底图前先把内存画布清空并落盘：否则换页/退出时
                     // dismantleUIView 会把旧 drawing 回写，重新覆盖出一层笔迹。
                     self.bridge.commitExternal(PKDrawing())
-                    self.bridge.forgetPage(pageID)  // 清撤销栈，避免撤销把旧笔迹重新写回
+                    // v3.28：清空画布产生的那次 ink 撤销不适合单独保留（撤销它会只恢复笔迹、
+                    // 不还原底图），清掉它，改为压入一条完整的「固化前页面快照」作为可撤销步骤。
+                    self.bridge.forgetPage(pageID)
                     ink.remove(pageID: pageID)
                     texts.remove(pageID: pageID)
                     imgs.remove(pageID: pageID)
@@ -1017,10 +1096,13 @@ struct EditorView: View {
                         changed.pages[idx].sourcePage = nil
                     }
                     library.update(changed)
+                    // v3.28：把固化转换（前/后两态）压入撤销栈，固化现在可撤销/重做。
+                    let afterPage = changed.pages.first { $0.id == pageID } ?? page
+                    self.bridge.commitFlatten(before: beforeSnapshot, afterPage: afterPage)
                     cache.regenerate(page: changed.pages.first { $0.id == pageID } ?? page,
                                      notebook: changed, inkStore: ink,
                                      documentStore: docs, textStore: texts, imageStore: imgs)
-                    self.notice = String(localized: "标注已固化到原文件，跨终端恢复将保持一体")
+                    self.notice = String(localized: "标注已固化到原文件，可撤销；跨终端恢复将保持一体")
                 }
             }
         }
