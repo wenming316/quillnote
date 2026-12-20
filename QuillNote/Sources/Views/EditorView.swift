@@ -479,7 +479,6 @@ struct EditorView: View {
                         bridge: self.bridge,
                         displaySize: canvasGeo.size,
                         backgroundAspect: bgAspect,
-                        systemToolMode: self.systemInkMode,
                         // 纯文件 IO 闭包：只捕获局部 ink 快照，绝不捕获 self。
                         // 该闭包会在视图销毁（返回/换页）时由 dismantleUIView 调用。
                         // displaySize 来自 GeometryReader（可靠），用于把设备坐标笔迹
@@ -504,6 +503,7 @@ struct EditorView: View {
                         onPageSwipe: { delta in
                             self.goPage(self.currentPageIndex + delta)
                         },
+                        systemToolMode: self.systemInkMode,
                         resetZoomToken: self.resetZoomToken,
                         // 缩放同步：只写局部 binding 快照，不捕获 self。
                         onZoom: { scale, origin in
