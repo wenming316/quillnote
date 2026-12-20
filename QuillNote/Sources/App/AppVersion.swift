@@ -9,7 +9,7 @@ enum AppVersion {
     /// 主版本。
     static let major = 3
     /// 次版本（百分位，00–99）。
-    static let minor = 2
+    static let minor = 3
 
     /// 完整版本号，如 "1.00"。
     static let number: String = String(format: "%d.%02d", major, minor)
@@ -28,6 +28,10 @@ struct AppRelease: Identifiable {
 /// 每条只列该版本新增的主要功能与关键变化。
 enum ReleaseHistory {
     static let items: [AppRelease] = [
+        AppRelease(version: "3.03", highlights: [
+            "画笔粗细档位由 4 档扩展到 8 档（含 0.5 点极细笔到 32 点粗笔），页面放大后可选用更细的笔划",
+            "新增粗细滑块 + 数值实时调节（0.5–64 点），放宽笔宽下限钳制，适应不同页面放大比例"
+        ]),
         AppRelease(version: "3.02", highlights: [
             "整页缩放上限由 100 倍再提高到 150 倍，PDF 文档渲染档位上限由 4 档提高到 6 档（最高 8400px），高倍放大更清晰",
             "笔迹坐标、导出对齐与跨设备恢复逻辑不变"

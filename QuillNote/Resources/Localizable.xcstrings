@@ -3641,6 +3641,28 @@
           }
         }
       }
+    },
+    "粗细档位": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "粗细档位"
+          }
+        }
+      }
+    },
+    "点": {
+      "comment": "",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

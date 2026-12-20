@@ -121,8 +121,23 @@ struct InkToolbar: View {
                                     )
                             }
                             .frame(width: 28)
-                            .accessibilityLabel(String(localized: "粗细"))
+                            .accessibilityLabel(String(localized: "粗细档位"))
                         }
+                    }
+                }
+
+                // 第四行：粗细滑块 + 数值（仅书写类工具）。档位用于快速切换，
+                // 滑块用于精细调节，范围覆盖更细到更粗，适配不同页面放大比例。
+                if self.config.kind != .eraser && self.config.kind != .hand {
+                    HStack(spacing: 10) {
+                        Text(String(localized: "粗细")).font(.caption).foregroundStyle(.secondary)
+                        Slider(value: self.$config.width,
+                               in: InkPalette.minWidth...InkPalette.maxWidth, step: 0.5)
+                            .frame(width: 200)
+                        Text(String(format: "%.1f", self.config.width))
+                            .font(.caption.monospacedDigit())
+                            .frame(width: 36, alignment: .trailing)
+                        Text(String(localized: "点")).font(.caption2).foregroundStyle(.tertiary)
                     }
                 }
             }

@@ -97,16 +97,18 @@ struct PenConfig: Equatable {
         }
         // 手形：返回默认钢笔；手指不绘制由 drawingPolicy 保证，Pencil 可直接写。
         if kind == .hand {
-            return PKInkingTool(.pen, color: uiColor, width: max(1, width * nib.widthFactor))
+            return PKInkingTool(.pen, color: uiColor,
+                                width: max(InkPalette.minWidth, width * nib.widthFactor))
         }
 
-        // 基础宽度 = 用户档位 × 笔锋倍率
-        let baseWidth = max(1, width * nib.widthFactor)
+        // 基础宽度 = 用户档位 × 笔锋倍率（下限放到 minWidth，允许画很细的笔）。
+        let baseWidth = max(InkPalette.minWidth, width * nib.widthFactor)
 
-        // 压感关闭：用 marker 模拟等宽（marker 对力度响应弱，接近固定宽度）
+        // 压感关闭：用 marker 模拟等宽（marker 对力度响应弱，接近固定宽度）。
+        // 不再把下限钳到 4，否则选细笔时会被强制加粗。
         if pressure == .off {
             return PKInkingTool(.marker, color: uiColor.withAlphaComponent(0.9),
-                                width: max(baseWidth, 4))
+                                width: max(baseWidth, InkPalette.minWidth))
         }
 
         // 压感开启：按笔类别选原生压感笔
@@ -156,7 +158,11 @@ enum InkPalette {
         InkColorOption(name: "灰", hex: "#8E8E93")
     ]
 
-    static let widths: [CGFloat] = [2, 4, 8, 14]
+    /// 粗细档位（点）。8 档覆盖从极细到很粗，便于页面放大后选细笔、缩小后选粗笔。
+    static let widths: [CGFloat] = [0.5, 1, 2, 4, 8, 12, 20, 32]
+    /// 滑块调节的上下限：下限比原档位更细，适配高倍放大；上限更粗。
+    static let minWidth: CGFloat = 0.5
+    static let maxWidth: CGFloat = 64
 }
 
 // MARK: - UIColor 十六进制便捷构造
