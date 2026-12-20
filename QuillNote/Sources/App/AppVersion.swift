@@ -9,7 +9,7 @@ enum AppVersion {
     /// 主版本。
     static let major = 3
     /// 次版本（百分位，00–99）。
-    static let minor = 16
+    static let minor = 17
 
     /// 完整版本号，如 "1.00"。
     static let number: String = String(format: "%d.%02d", major, minor)
@@ -28,6 +28,11 @@ struct AppRelease: Identifiable {
 /// 每条只列该版本新增的主要功能与关键变化。
 enum ReleaseHistory {
     static let items: [AppRelease] = [
+        AppRelease(version: "3.17", highlights: [
+            "画布可见区域最大化：文档/图片页铺满可用区域，不再被版面 fit 矩形框住，消除右侧与底部死区",
+            "放大后可自由平移浏览到文档边缘；笔迹锚定文档版面坐标，随视图移动而同步移动",
+            "文字/浮动图片叠加层显式锚定文档版面，避免画布铺大后与导出错位"
+        ]),
         AppRelease(version: "3.16", highlights: [
             "统一空白页版面：画布按笔记本纸张比例锚定，标记随版面等比缩放，有/无缩略栏时位置一致",
             "导出 PDF 按纸张比例铺满，去除横线底图两侧留白；横线密度与屏幕显示按同一基准对齐"

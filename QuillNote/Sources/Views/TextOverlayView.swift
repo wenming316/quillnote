@@ -9,12 +9,18 @@ struct TextOverlayView: View {
     @ObservedObject var store: TextStore
     /// 是否处于文字模式（开启时文字可点按编辑/拖动；关闭时整层穿透）。
     var textMode: Bool
+    /// 归一化坐标锚定到的文档版面矩形（相对本视图坐标系）。nil 表示铺满整个视图。
+    /// v3.17：画布铺满可用区域后必须显式锚定文档版面，否则文字会相对导出错位。
+    var contentFrame: CGRect? = nil
     let onRequestEdit: (TextAnnotation) -> Void
 
     var body: some View {
         GeometryReader { geo in
-            let w = geo.size.width
-            let h = geo.size.height
+            let box = contentFrame ?? CGRect(origin: .zero, size: geo.size)
+            let w = box.width
+            let h = box.height
+            let ox = box.minX
+            let oy = box.minY
             ZStack(alignment: .topLeading) {
                 ForEach(store.items(for: pageID)) { item in
                     let uiFont = font(for: item)
@@ -30,8 +36,8 @@ struct TextOverlayView: View {
                     }
                     .contentShape(Rectangle())
                     .position(
-                        x: CGFloat(item.x) * w,
-                        y: CGFloat(item.y) * h
+                        x: ox + CGFloat(item.x) * w,
+                        y: oy + CGFloat(item.y) * h
                     )
                     .onTapGesture {
                         guard textMode else { return }
@@ -49,7 +55,7 @@ struct TextOverlayView: View {
                     )
                 }
             }
-            .frame(width: w, height: h)
+            .frame(width: geo.size.width, height: geo.size.height)
             .allowsHitTesting(textMode)
         }
     }

@@ -456,13 +456,13 @@ struct EditorView: View {
 
             VStack(spacing: 0) {
                 GeometryReader { canvasGeo in
-                // v3.15：画布可标记区域严格等于文档版面。
-                // pageFrame = 文档底图在「整块可用画布」中 aspectFit 后的实际矩形，
+                // docFrame = 文档底图在「整块可用画布」中 aspectFit 后的实际矩形，
                 // 与 InkStore.fittedRect、AssetPageBackground.scaledToFit 完全同规则。
-                // 空白页（bgAspect=nil）没有版面锚点，沿用整块画布。
-                // 之后把背景/画布/叠加层统一限制到 pageFrame 并居中，
-                // 使文档版面以外的留白不再属于画布，无法标记。
-                let pageFrame: CGRect = {
+                // v3.17：docFrame 只作为「笔迹/底图坐标锚点」，不再用来裁剪画布可视区。
+                // 画布 view 铺满整块可用区域（可见区最大化），放大后可自由平移浏览，
+                // 标记仍锚定 docFrame（文档版面逻辑坐标），平移时随文档一起移动。
+                // 空白页沿用整块画布，行为不变。
+                let docFrame: CGRect = {
                     guard let a = bgAspect, a > 0.05, a < 20,
                           canvasGeo.size.width > 4, canvasGeo.size.height > 4 else {
                         return CGRect(origin: .zero, size: canvasGeo.size)
@@ -473,6 +473,12 @@ struct EditorView: View {
                                   y: (canvasGeo.size.height - h) / 2,
                                   width: w, height: h)
                 }()
+                // v3.17：文档/图片页画布铺满整块可用区域（可见区最大化），
+                // 放大后可自由平移浏览到右/下边缘；docFrame 仍作为笔迹坐标锚点。
+                // 空白页保持纸型版面矩形（v3.16 行为），维持纸张比例与横线密度一致。
+                let canvasFrame: CGRect = isBlankPage
+                    ? docFrame
+                    : CGRect(origin: .zero, size: canvasGeo.size)
                 ZStack(alignment: .topLeading) {
                     // 空白页用纸型背景；文档/图片页渲染素材图。批注层不变，走同一套稳定逻辑。
                     // 背景层随画布一起缩放：套用与 UIKit zoomed view 完全相同的变换，
@@ -484,7 +490,7 @@ struct EditorView: View {
                                             lineSpacing: CGFloat(nb.lineSpacing),
                                             musicSpacing: CGFloat(nb.lineSpacing) / 4,
                                             // 屏幕横线按逻辑画布同一基准缩放，与导出 PDF 密度一致。
-                                            displayScale: pageFrame.height /
+                                            displayScale: docFrame.height /
                                                 InkStore.logicalCanvasSize(backgroundAspect: paperAspect).height)
                         } else {
                             AssetPageBackground(page: page, store: self.documentStore,
@@ -502,7 +508,7 @@ struct EditorView: View {
                         pageID: page.id,
                         config: self.config,
                         bridge: self.bridge,
-                        displaySize: pageFrame.size,
+                        displaySize: canvasFrame.size,
                         backgroundAspect: bgAspect,
                         // 纯文件 IO 闭包：只捕获局部 ink 快照，绝不捕获 self。
                         // 该闭包会在视图销毁（返回/换页）时由 dismantleUIView 调用。
@@ -557,6 +563,9 @@ struct EditorView: View {
                             pageID: page.id,
                             store: self.textStore,
                             textMode: true,
+                            // 文档页画布铺满，需要把归一化坐标锚定到 docFrame；
+                            // 空白页 ZStack 本就等于 docFrame，内部坐标已从 0 起，无需偏移。
+                            contentFrame: isBlankPage ? nil : docFrame,
                             onRequestEdit: { item in self.editingText = item }
                         )
                         .id(page.id)
@@ -570,6 +579,8 @@ struct EditorView: View {
                         pageID: page.id,
                         store: imgStore,
                         imageMode: self.imageMode && !self.lassoActive && !self.textMode,
+                        // 文档页画布铺满，需把图片归一化坐标锚定到 docFrame；空白页无需偏移。
+                        contentFrame: isBlankPage ? nil : docFrame,
                         selectedID: self.$selectedImageID,
                         onChange: { changed in
                             imgStore.update(changed)
@@ -591,11 +602,11 @@ struct EditorView: View {
                     .scaleEffect(zoomScale.wrappedValue, anchor: .topLeading)
                     .offset(x: zoomOrigin.wrappedValue.x, y: zoomOrigin.wrappedValue.y)
                 }
-                // v3.15：把背景/画布/所有叠加层统一限制到文档版面矩形并居中。
-                // 画布（PKCanvasView）的 frame 因此等于 pageFrame，触摸只能落在版面内，
-                // 版面以外的留白不再属于画布，无法标记；裁剪同时防止放大后内容越界。
-                // 空白页 pageFrame == canvasGeo，行为与旧版完全一致。
-                .frame(width: pageFrame.width, height: pageFrame.height)
+                // v3.17：文档/图片页画布铺满可用区域（可见区最大化），叠加层尺寸与画布一致，
+                // 缩放/平移的每个变换原点仍严格重合（均以 canvasFrame 左上角为锚）。
+                // 空白页 canvasFrame == docFrame（纸张版面），保持 v3.16 行为。
+                // clipped 防止放大后的装饰层溢出、覆盖左侧缩略栏。
+                .frame(width: canvasFrame.width, height: canvasFrame.height)
                 .clipped()
                 } // GeometryReader
 

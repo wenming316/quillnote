@@ -12,11 +12,15 @@ struct ImageOverlayView: View {
     let onChange: (ImageAnnotation) -> Void
     let onDelete: (UUID) -> Void
     let onRequestCrop: (ImageAnnotation) -> Void
+    /// 归一化坐标锚定到的文档版面矩形（相对本视图坐标系）。nil 表示铺满整个视图。
+    /// v3.17：画布铺满可用区域后必须显式锚定文档版面，否则图片会相对导出错位。
+    var contentFrame: CGRect? = nil
 
     var body: some View {
         GeometryReader { geo in
-            let w = geo.size.width
-            let h = geo.size.height
+            let box = contentFrame ?? CGRect(origin: .zero, size: geo.size)
+            let w = box.width
+            let h = box.height
             ZStack {
                 // 透明背景层：点空白处取消选中（置于图片之下，避免与图片点按冲突）。
                 Rectangle()
@@ -29,6 +33,7 @@ struct ImageOverlayView: View {
                 ForEach(store.items(for: pageID)) { item in
                     ImageAnnotationItemView(
                         item: item, width: w, height: h,
+                        origin: CGPoint(x: box.minX, y: box.minY),
                         image: self.store.image(for: item),
                         interactive: imageMode,
                         selected: self.selectedID == item.id,
@@ -39,7 +44,7 @@ struct ImageOverlayView: View {
                     )
                 }
             }
-            .frame(width: w, height: h)
+            .frame(width: geo.size.width, height: geo.size.height)
             .allowsHitTesting(imageMode)
         }
     }
@@ -50,6 +55,8 @@ private struct ImageAnnotationItemView: View {
     let item: ImageAnnotation
     let width: CGFloat
     let height: CGFloat
+    /// 版面矩形在本视图坐标系中的左上角，用于把归一化坐标平移到正确位置。
+    var origin: CGPoint = .zero
     let image: UIImage?
     let interactive: Bool
     let selected: Bool
@@ -66,8 +73,8 @@ private struct ImageAnnotationItemView: View {
     private var dispH: CGFloat { max(24, dispW * CGFloat(max(0.05, item.aspect))) }
 
     var body: some View {
-        let cx = width * CGFloat(item.x)
-        let cy = height * CGFloat(item.y)
+        let cx = origin.x + width * CGFloat(item.x)
+        let cy = origin.y + height * CGFloat(item.y)
 
         ZStack {
             if let image {
