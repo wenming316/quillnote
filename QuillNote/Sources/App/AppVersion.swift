@@ -9,7 +9,7 @@ enum AppVersion {
     /// 主版本。
     static let major = 3
     /// 次版本（百分位，00–99）。
-    static let minor = 28
+    static let minor = 29
 
     /// 完整版本号，如 "1.00"。
     static let number: String = String(format: "%d.%02d", major, minor)
@@ -28,6 +28,11 @@ struct AppRelease: Identifiable {
 /// 每条只列该版本新增的主要功能与关键变化。
 enum ReleaseHistory {
     static let items: [AppRelease] = [
+        AppRelease(version: "3.29", highlights: [
+            "彻底修复撤销/重做错乱：废弃脆弱的数据指纹回调匹配，改为同步基线 + 幂等比对，程序化改动的异步回调不再污染撤销栈",
+            "撤销到空后再次标记，之前撤销的笔迹不再成批重现；重做恢复正常工作",
+            "连续撤销/重做任意多次均稳定；固化撤销/重做（v3.28 已支持）保持不变"
+        ]),
         AppRelease(version: "3.28", highlights: [
             "修复撤销/重做错乱：程序化设置笔迹触发的回调改为数据指纹去重，不再污染撤销栈",
             "撤销后再次标记不再重现已撤销内容，重做恢复正常",

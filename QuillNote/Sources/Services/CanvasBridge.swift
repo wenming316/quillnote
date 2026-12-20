@@ -17,10 +17,19 @@ struct PageContentSnapshot {
 /// 自定义工具栏下 PencilKit 不会把笔画注册进 undoManager，因此自维护 PKDrawing 快照栈。
 /// 撤销/重做栈按 pageID 隔离：换页不串页，翻回来仍能撤销本页历史。
 ///
-/// v3.28：
+/// v3.29（重写撤销核心，根治 v3.28 的还原重现）：
+/// - v3.28 用「drawing 数据指纹队列」去区分「程序化赋值触发的回调」与「用户笔画」，
+///   但 PencilKit 的 canvasViewDrawingDidChange 是异步回调，且回调里读的是
+///   canvasView.drawing 的实时值。连续撤销/重做时多个程序化赋值在一个 runloop 内合并，
+///   回调与指纹队列完全对不齐：真实笔画被误吞、lastDrawing 基线被污染、
+///   redo 栈残留旧快照 —— 表现为「撤销到空后再画一笔，旧笔迹成批重现」。
+/// - v3.29 废弃指纹队列与布尔抑制标志，改为「同步基线 + 幂等比对」：
+///   1) 每个程序化改动（undo/redo/clear/外部改动/套索）在赋值 canvas.drawing 之前，
+///      先把该页基线 last 同步为目标 drawing；
+///   2) 之后异步到达的 delegate 回调读到 current == last，被幂等忽略，绝不污染历史；
+///   3) 只有真实用户笔画 current != last 才入栈，并且必定清空 redo 栈。
+///   该模型不依赖任何回调时序、次数或字节指纹，稳定可靠。
 /// - 历史项支持两种：纯笔迹快照(.ink) 与固化双向转换(.flatten，含固化前/后两态)。
-/// - 用「数据指纹幂等去重」+「延迟复位抑制标志」根治程序化赋值 drawing 触发
-///   canvasViewDrawingDidChange 竞态导致的 redo 失效 / 撤销项重现问题。
 final class CanvasBridge: ObservableObject {
     @Published private(set) var canUndo = false
     @Published private(set) var canRedo = false
@@ -35,19 +44,13 @@ final class CanvasBridge: ObservableObject {
         case flatten(before: PageContentSnapshot, afterPage: Page)
     }
 
-    /// 每页独立的历史栈。lastDrawing 是当前画布上的笔迹基线（设备坐标）。
+    /// 每页独立的历史栈。last 是该页「当前应有的 drawing」基线（设备坐标）。
     private struct History {
         var undo: [HistoryItem] = []
         var redo: [HistoryItem] = []
-        var lastDrawing = PKDrawing()
+        var last = PKDrawing()
     }
     private var histories: [UUID: History] = [:]
-
-    /// v3.28：程序化设置 drawing 的数据指纹队列（有界）。
-    /// PencilKit 在程序化赋值 canvas.drawing 时也会触发 canvasViewDrawingDidChange，
-    /// 且回调可能延迟到达。用指纹匹配识别这类"伪用户笔画"，不依赖任何布尔标志或 runloop 时序。
-    private var programmaticFingerprints: [Data] = []
-    private static let maxFingerprints = 12
 
     /// 外部程序化改动后的落盘回调（由画布 coordinator 注入）。
     var saveHook: ((PKDrawing) -> Void)?
@@ -74,7 +77,7 @@ final class CanvasBridge: ObservableObject {
     private var gestureBase: PKDrawing?
     func beginGesture() { self.gestureBase = self.canvas?.drawing }
 
-    /// 套索拖拽中的预览（不记历史，但落盘）。
+    /// 套索拖拽中的预览（不记历史，只同步基线 + 落盘）。
     func preview(_ drawing: PKDrawing) {
         guard let canvas = self.canvas else { return }
         self.applyProgrammatic(drawing, to: canvas)
@@ -86,20 +89,18 @@ final class CanvasBridge: ObservableObject {
         guard let base = self.gestureBase,
               let canvas = self.canvas,
               let id = self.currentPageID else { self.gestureBase = nil; return }
-        var h = history(for: id)
-        h.undo.append(.ink(base))
-        if h.undo.count > 50 { h.undo.removeFirst() }
-        h.redo.removeAll()
-        h.lastDrawing = canvas.drawing
-        histories[id] = h
+        // 只有确实发生了几何变化才形成一步历史，避免空操作污染撤销栈。
+        if base.dataRepresentation() != canvas.drawing.dataRepresentation() {
+            self.forcePushUndo(base, pageID: id)
+            self.setLast(canvas.drawing, pageID: id)
+        }
         self.gestureBase = nil
-        self.publishState(for: id)
     }
 
     /// 一次性外部改动（删除/剪切/粘贴/插入图案签名）：记历史 + 落盘。
     func commitExternal(_ drawing: PKDrawing) {
         guard let canvas = self.canvas, let id = self.currentPageID else { return }
-        self.pushInkUndo(canvas.drawing, pageID: id)
+        self.forcePushUndo(canvas.drawing, pageID: id)
         self.applyProgrammatic(drawing, to: canvas)
         self.saveHook?(drawing)
     }
@@ -112,7 +113,6 @@ final class CanvasBridge: ObservableObject {
         h.undo.append(.flatten(before: snapshot, afterPage: afterPage))
         if h.undo.count > 50 { h.undo.removeFirst() }
         h.redo.removeAll()
-        if let canvas = self.canvas { h.lastDrawing = canvas.drawing }
         histories[id] = h
         self.publishState(for: id)
     }
@@ -125,61 +125,59 @@ final class CanvasBridge: ObservableObject {
     }
 
     /// 画布出现时绑定并建立该页基线（加载的笔迹作为起点，不进入撤销栈）。
-    /// 只重置"当前页"的 redo 栈；undo 历史保留，翻回来仍可撤销。
+    /// 翻回来仍保留该页既有 undo 历史。
     func attach(_ canvas: PKCanvasView, pageID: UUID, initial drawing: PKDrawing) {
         self.canvas = canvas
         self.currentPageID = pageID
         var h = history(for: pageID)
-        h.lastDrawing = drawing
-        // 首次进入该页（无任何历史）时清空 redo；否则保留该页既有历史。
-        if h.undo.isEmpty && h.redo.isEmpty {
-            h.redo.removeAll()
-        }
+        h.last = drawing
         histories[pageID] = h
-        self.programmaticFingerprints.removeAll()
         self.publishState(for: pageID)
     }
 
-    /// 用户笔画变化：由 Coordinator 的 delegate 调用，只负责历史记录（落盘由 Coordinator 直接完成）。
-    /// v3.28：指纹去重 —— 程序化赋值 drawing 触发的回调按指纹识别并消费，不污染历史；
-    /// 与当前基线相同的无实质变化也忽略。只有真实用户笔画才进入历史。
+    /// 画布 drawing 变化的统一入口（用户笔画，或程序化赋值的异步回调）。
+    /// 用「current == last 则幂等忽略」区分：程序化改动前已把 last 同步为目标值，
+    /// 其回调到达时自然被忽略；只有真实用户笔画才会改变基线并入栈。
+    /// 不依赖回调时序、次数或字节指纹，根治 v3.28 的还原重现。
     func handleDrawingChange(_ current: PKDrawing) {
         guard let id = self.currentPageID else { return }
-        let data = current.dataRepresentation()
-        // 1) 程序化赋值的回调：指纹命中则消费一条并忽略。
-        if let idx = self.programmaticFingerprints.firstIndex(of: data) {
-            self.programmaticFingerprints.remove(at: idx)
-            // 同步基线，防止后续真实笔画以旧基线入栈。
-            var h = history(for: id)
-            h.lastDrawing = current
-            histories[id] = h
-            return
-        }
-        // 2) 与当前基线相同（无实质变化）则忽略。
-        if data == history(for: id).lastDrawing.dataRepresentation() { return }
-        // 3) 真实用户笔画。
-        self.pushInkUndo(current, pageID: id)
-    }
-
-    /// 把某 drawing 作为「上一步」压入 undo 栈并把当前基线推进一步。
-    private func pushInkUndo(_ current: PKDrawing, pageID: UUID) {
-        var h = history(for: pageID)
-        h.undo.append(.ink(h.lastDrawing))
+        var h = history(for: id)
+        if current.dataRepresentation() == h.last.dataRepresentation() { return }
+        // 真实用户笔画：变化前的基线压入 undo，当前成为新基线，并清空 redo。
+        h.undo.append(.ink(h.last))
         if h.undo.count > 50 { h.undo.removeFirst() }
         h.redo.removeAll()
-        h.lastDrawing = current
+        h.last = current
+        histories[id] = h
+        self.publishState(for: id)
+    }
+
+    /// 无条件把某 drawing 作为「上一步」压入该页撤销栈（主动操作使用）。
+    private func forcePushUndo(_ drawing: PKDrawing, pageID: UUID) {
+        var h = history(for: pageID)
+        h.undo.append(.ink(drawing))
+        if h.undo.count > 50 { h.undo.removeFirst() }
+        h.redo.removeAll()
         histories[pageID] = h
         self.publishState(for: pageID)
+    }
+
+    /// 只同步某页基线（不记历史）。
+    private func setLast(_ drawing: PKDrawing, pageID: UUID) {
+        var h = history(for: pageID)
+        h.last = drawing
+        histories[pageID] = h
     }
 
     func undo() {
         guard let canvas = self.canvas, let id = self.currentPageID else { return }
         var h = history(for: id)
         guard let item = h.undo.popLast() else { return }
+        // 当前状态用基线 last（可靠、不受异步回调时序影响）作为可重做的一步。
+        let current = h.last
         switch item {
         case .ink:
-            // 笔迹：当前画布状态作为可重做的一步。
-            h.redo.append(.ink(canvas.drawing))
+            h.redo.append(.ink(current))
         case .flatten:
             // 固化是可逆的双向项，原样压入 redo（redo 时施加 after 态）。
             h.redo.append(item)
@@ -192,9 +190,10 @@ final class CanvasBridge: ObservableObject {
         guard let canvas = self.canvas, let id = self.currentPageID else { return }
         var h = history(for: id)
         guard let item = h.redo.popLast() else { return }
+        let current = h.last
         switch item {
         case .ink:
-            h.undo.append(.ink(canvas.drawing))
+            h.undo.append(.ink(current))
         case .flatten:
             h.undo.append(item)
         }
@@ -205,7 +204,7 @@ final class CanvasBridge: ObservableObject {
     /// 清屏：清空前的笔迹可撤销。
     func clear() {
         guard let canvas = self.canvas, let id = self.currentPageID else { return }
-        self.pushInkUndo(canvas.drawing, pageID: id)
+        self.forcePushUndo(canvas.drawing, pageID: id)
         self.applyProgrammatic(PKDrawing(), to: canvas)
     }
 
@@ -219,7 +218,6 @@ final class CanvasBridge: ObservableObject {
             self.applyProgrammatic(drawing, to: canvas)
         case .flatten(let before, let afterPage):
             // 固化撤销 → 恢复固化前快照；重做 → 施加固化后状态（新底图 + 清空标注层）。
-            self.registerFingerprint(PKDrawing())
             // 切底图会触发画布重建；旧画布销毁时不得用其旧 drawing 覆盖刚恢复的数据。
             self.invalidateCurrentCanvasSave()
             if direction == .undo {
@@ -233,6 +231,7 @@ final class CanvasBridge: ObservableObject {
     }
 
     /// 重做固化：把页面切回固化后状态（底图=合成图、三层标注清空）。
+    /// 画布因 sourceFile 变化重建，attach 会用恢复后的空笔迹重设基线，无需在此手动设置。
     private func restoreFlattenedState(afterPage: Page, pageID: UUID) {
         guard let restore = self.restorePageSnapshot else { return }
         let after = PageContentSnapshot(
@@ -242,23 +241,12 @@ final class CanvasBridge: ObservableObject {
         restore(after)
     }
 
-    /// 程序化设置 drawing：登记指纹（供迟到的 delegate 回调识别）+ 同步基线。
+    /// 程序化设置 drawing：先把该页基线同步为目标值，再赋值画布。
+    /// 随后异步到达的 delegate 回调读到 current == last，被 handleDrawingChange 幂等忽略，
+    /// 因此不会污染撤销栈，也无需任何布尔抑制标志或字节指纹。
     private func applyProgrammatic(_ drawing: PKDrawing, to canvas: PKCanvasView) {
-        self.registerFingerprint(drawing)
+        if let id = self.currentPageID { self.setLast(drawing, pageID: id) }
         canvas.drawing = drawing
-        if let id = self.currentPageID {
-            var h = history(for: id)
-            h.lastDrawing = drawing
-            histories[id] = h
-        }
-    }
-
-    /// 登记一条程序化 drawing 指纹（有界队列）。
-    private func registerFingerprint(_ drawing: PKDrawing) {
-        self.programmaticFingerprints.append(drawing.dataRepresentation())
-        if self.programmaticFingerprints.count > Self.maxFingerprints {
-            self.programmaticFingerprints.removeFirst()
-        }
     }
 
     /// 视图销毁时调用：只断开"当前正绑定"的那块画布。
