@@ -164,16 +164,29 @@ final class InkStore {
 
     /// 编辑器加载：读逻辑坐标笔迹，映射回当前设备画布坐标系。
     /// 含旧数据一次性迁移（用 .canvas 记录的旧画布尺寸作锚）。
-    func load(pageID: UUID, displaySize: CGSize, backgroundAspect: CGFloat?) -> PKDrawing {
+    /// v3.16：空白页也纳入逻辑坐标（锚=纸张比例），isBlank 决定旧数据迁移方式：
+    /// 文档页旧笔迹锚在「底图 fit 矩形」，空白页旧笔迹铺满整块设备画布，
+    /// 因此空白页迁移用整幅等比缩放，避免 fit 裁掉边缘笔画。
+    func load(pageID: UUID, displaySize: CGSize, backgroundAspect: CGFloat?,
+              isBlank: Bool = false) -> PKDrawing {
         var logical = load(pageID: pageID)
-        // 空白页无设备无关锚点：直通，行为不变。
         guard let a = backgroundAspect, a > 0 else { return logical }
 
         // 旧格式（设备坐标）一次性迁移到逻辑坐标。
         if !logical.strokes.isEmpty && !hasLogicalSchema(pageID) {
             let oldDisplay = canvasSize(for: pageID) ?? logical.bounds.size
             if oldDisplay.width > 4, oldDisplay.height > 4 {
-                logical = Self.toLogical(logical, displaySize: oldDisplay, backgroundAspect: a)
+                if isBlank {
+                    // 空白页：旧笔迹铺满整块设备画布 → 等比映射到逻辑画布（保留全部笔画并居中）。
+                    let dst = Self.logicalCanvasSize(backgroundAspect: a)
+                    let s = min(dst.width / oldDisplay.width, dst.height / oldDisplay.height)
+                    let t = CGAffineTransform(a: s, b: 0, c: 0, d: s,
+                                              tx: (dst.width - oldDisplay.width * s) / 2,
+                                              ty: (dst.height - oldDisplay.height * s) / 2)
+                    logical = Self.apply(t, to: logical)
+                } else {
+                    logical = Self.toLogical(logical, displaySize: oldDisplay, backgroundAspect: a)
+                }
                 writeRaw(logical, pageID: pageID)
             }
             markLogicalSchema(pageID)

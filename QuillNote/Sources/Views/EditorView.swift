@@ -418,9 +418,14 @@ struct EditorView: View {
         let imgStore = self.imageStore
         let zoomScale = self.$pageZoomScale
         let zoomOrigin = self.$pageZoomOrigin
-        // 底图宽高比：文档/图片页读实际比例，空白页 nil（整块画布映射）。
-        // 供跨设备恢复后笔迹坐标归一化使用，只捕获值快照，不捕获 self。
-        let bgAspect: CGFloat? = page.kind == .blank ? nil : docs.lightweightAspectRatio(for: page)
+        // 底图宽高比：文档/图片页读实际比例；空白页用笔记本纸张比例（v3.16）。
+        // 空白页纳入设备无关逻辑坐标后，笔迹随纸张版面等比缩放，
+        // 有/无缩略栏、导出 PDF 的版面与横线密度才能完全一致。
+        // 只捕获值快照，不捕获 self。
+        let paper = PaperSize(rawValue: nb.paperSize) ?? .a4
+        let paperAspect: CGFloat = paper.pointSize.width / paper.pointSize.height
+        let isBlankPage = page.kind == .blank
+        let bgAspect: CGFloat? = isBlankPage ? paperAspect : docs.lightweightAspectRatio(for: page)
         HStack(spacing: 0) {
             // 左侧缩略栏：可隐藏，点按跳页，长按切换书签，多选复制/删除，末尾新增/粘贴。
             if self.showThumbnails {
@@ -477,7 +482,10 @@ struct EditorView: View {
                             PaperBackground(template: nb.pageTemplate,
                                             gridSpacing: CGFloat(nb.gridSpacing),
                                             lineSpacing: CGFloat(nb.lineSpacing),
-                                            musicSpacing: CGFloat(nb.lineSpacing) / 4)
+                                            musicSpacing: CGFloat(nb.lineSpacing) / 4,
+                                            // 屏幕横线按逻辑画布同一基准缩放，与导出 PDF 密度一致。
+                                            displayScale: pageFrame.height /
+                                                InkStore.logicalCanvasSize(backgroundAspect: paperAspect).height)
                         } else {
                             AssetPageBackground(page: page, store: self.documentStore,
                                                 zoomScale: zoomScale.wrappedValue)
@@ -510,7 +518,7 @@ struct EditorView: View {
                         // 完整还原：每次从磁盘逻辑坐标重新映射到当前设备画布，幂等不叠加。
                         loadFitted: { pageID, displaySize, aspect in
                             ink.load(pageID: pageID, displaySize: displaySize,
-                                     backgroundAspect: aspect)
+                                     backgroundAspect: aspect, isBlank: isBlankPage)
                         },
                         // 缩略图失效只在编辑期（笔画变化）触发，销毁期绝不执行。
                         onInkChanged: { pageID in
