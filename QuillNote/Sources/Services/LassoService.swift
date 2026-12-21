@@ -56,7 +56,7 @@ enum LassoService {
             let bakedPoints: [PKStrokePoint] = stroke.path.map { point in
                 let scaledSize = CGSize(width: point.size.width * sizeScale,
                                         height: point.size.height * sizeScale)
-                PKStrokePoint(
+                return PKStrokePoint(
                     location: point.location.applying(combined),
                     timeOffset: point.timeOffset,
                     size: scaledSize,
