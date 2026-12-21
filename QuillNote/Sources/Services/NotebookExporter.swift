@@ -210,7 +210,8 @@ enum NotebookExporter {
             }
 
             // 笔迹：以整块逻辑画布为 reference，1:1 叠加，确保与底图对齐。
-            let drawing = inkStore.load(pageID: page.id)
+            // v3.36：走显示读取口兜最小可见线宽，避免被旧版压细的笔迹在缩略图/导出/固化中消失。
+            let drawing = inkStore.loadForDisplay(pageID: page.id)
             if !drawing.strokes.isEmpty {
                 let inkImage = drawing.image(from: canvasRect, scale: 2)
                 inkImage.draw(in: canvasRect)

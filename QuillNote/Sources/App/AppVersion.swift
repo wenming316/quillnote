@@ -9,7 +9,7 @@ enum AppVersion {
     /// 主版本。
     static let major = 3
     /// 次版本（百分位，00–99）。
-    static let minor = 35
+    static let minor = 36
 
     /// 完整版本号，如 "1.00"。
     static let number: String = String(format: "%d.%02d", major, minor)
@@ -28,6 +28,11 @@ struct AppRelease: Identifiable {
 /// 每条只列该版本新增的主要功能与关键变化。
 enum ReleaseHistory {
     static let items: [AppRelease] = [
+        AppRelease(version: "3.36", highlights: [
+            "回退跨设备线宽缩放：笔迹粗细恢复到此前稳定的显示效果，不再随设备反复变淡",
+            "修复细笔迹越用越看不见：保存与加载对称兜底最小可见线宽，不再逐次衰减",
+            "已变细的旧笔迹自动抬回可见，缩略图与主画布同步恢复"
+        ]),
         AppRelease(version: "3.35", highlights: [
             "修复小屏设备细笔迹消失：线宽同比缩放时兜住最小可见线宽，粗笔仍保持跨设备相对一致",
             "缩略图与主画布笔迹显示恢复一致，细笔迹不再只在缩略图可见",

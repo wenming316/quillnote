@@ -44,21 +44,20 @@ enum LassoService {
     /// 新 stroke 的 transform 固定为 .identity —— 与原笔迹走同一条稳定渲染/序列化路径。
     static func transform(_ drawing: PKDrawing, indices: Set<Int>,
                           by transform: CGAffineTransform,
-                          sizeScale: CGFloat = 1,
                           minPointSize: CGFloat = 0) -> PKDrawing {
         let strokes = drawing.strokes.enumerated().map { index, stroke -> PKStroke in
             guard indices.contains(index) else { return stroke }
             // 组合：先应用 stroke 自身 transform（点到画布），再应用本次变换。
             let combined = stroke.transform.concatenating(transform)
             // PKStrokePoint.location 只读：用初始化器重建点，保留其余笔触属性，仅替换坐标。
-            // v3.34：跨设备坐标归一化时，线宽（size）随几何同比缩放 ——
-            // 否则逻辑坐标↔设备画布映射只缩放位置不缩放线宽，字被缩小而线宽不变，
-            // 同一文档在小屏设备上笔迹显得又粗又浓。套索/图案操作传默认值 1，不受影响。
-            // v3.35：同比缩放到小屏会把细笔压到渲染阈值以下而「看不见」（粗笔不受影响、
-            // 缩略图走逻辑坐标 1:1 渲染故可见）。加载方向另传 minPointSize 兜住最小可见线宽。
+            // v3.36：回退 v3.34/v3.35 的 size 同比缩放。跨设备缩放比过大时，细笔绝对线宽
+            // 被压到渲染阈值以下「看不见」；且加载缩放/保存不缩放的不对称会让 size 每次
+            // 打开-保存都衰减，越用越淡，连缩略图（读逻辑坐标）一并被拖垮。
+            // 现在 size 原样保留（v3.33 的稳妥行为），仅用 minPointSize 兜住最小可见线宽；
+            // 该下限在保存/加载两方向对称生效，收敛幂等，不再衰减。套索/图案传 0 不受影响。
             let bakedPoints: [PKStrokePoint] = stroke.path.map { point in
-                var w = point.size.width * sizeScale
-                var h = point.size.height * sizeScale
+                var w = point.size.width
+                var h = point.size.height
                 if minPointSize > 0 {
                     w = max(w, minPointSize)
                     h = max(h, minPointSize)

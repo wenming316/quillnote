@@ -81,29 +81,35 @@ final class InkStore {
         aspectFitRect(CGSize(width: a, height: 1), in: display)
     }
 
-    /// 把变换烘焙进控制点（transform 归 .identity），走与套索相同的稳定渲染路径。
+    /// 把坐标变换烘焙进控制点（transform 归 .identity），走与套索相同的稳定渲染路径。
     ///
-    /// 两个方向语义不同（v3.35 定稿，务必分清，否则跨设备要么过粗要么细笔消失）：
-    /// - 保存方向 toLogical（设备→逻辑，scale>1 放大）：sizeScale=1，线宽**不缩放**，保持
-    ///   逻辑坐标下的 size 设备无关。这样与 v2.43~v3.33 的历史数据一致，且往返幂等——
-    ///   若在这里也放大 size，小屏加载再缩回会把细笔压到不可见（v3.34 的坑）。
-    /// - 加载方向 toDevice（逻辑→设备，scale<1 缩小）：sizeScale=scale，线宽随几何同比缩小
-    ///   以保持跨设备相对粗细一致，同时用 minPointSize 兜住最小可见线宽，防止细笔消失。
-    ///
-    /// 参数 minPointSize 只对加载方向传值；保存方向必须传 0。
-    private static func apply(_ t: CGAffineTransform, to drawing: PKDrawing,
-                              scaleSize: Bool, minPointSize: CGFloat = 0) -> PKDrawing {
+    /// v3.36 定稿——两方向**完全对称**，这是根治跨设备线宽问题的关键：
+    /// - 线宽（point.size）**永不随坐标变换缩放**，回到 v3.33 的稳妥行为。v3.34/v3.35
+    ///   让 size 随 s 缩放，而 onSave 会把缩放后的 size 原样写回逻辑坐标（缩略图数据源），
+    ///   于是每次打开-保存都把变细的 size 固化进磁盘 → 越用越淡直至看不见。
+    /// - 两方向都 clamp 到同一个 minVisiblePointSize：收敛、幂等、不再衰减；且下限
+    ///   写回逻辑坐标后，已被 v3.34/v3.35 压细的旧笔迹会自动抬回可见，缩略图随之恢复。
+    /// - 只改坐标（location），不改线宽语义；粗笔基数远大于下限，不受影响。
+    private static func apply(_ t: CGAffineTransform, to drawing: PKDrawing) -> PKDrawing {
         guard !drawing.strokes.isEmpty else { return drawing }
-        let scale = hypot(t.a, t.b)  // 纯等比缩放（a=d=s, b=c=0）
         return LassoService.transform(drawing, indices: Set(0..<drawing.strokes.count),
-                                      by: t,
-                                      sizeScale: scaleSize ? scale : 1,
-                                      minPointSize: minPointSize)
+                                      by: t, minPointSize: Self.minVisiblePointSize)
     }
 
-    /// 加载方向的最小可见线宽（设备 point）。3x 屏约 3 物理像素，保证细笔可见；
-    /// 粗笔基数远大于它，不受影响。仅作用于显示副本，不写回逻辑坐标，故不破坏幂等。
-    private static let minVisiblePointSize: CGFloat = 1.0
+    /// 最小可见线宽（逻辑 point）。取 3pt：接近 v3.33 正常手写笔迹的量级，
+    /// 恢复"难看但能看"的观感，同时把被 v3.34/v3.35 压到 1pt 的旧笔迹抬回可见。
+    /// 保存/加载对称生效，收敛幂等；用户接受"略粗但能看"，优先保证不消失。
+    private static let minVisiblePointSize: CGFloat = 3.0
+
+    /// 供缩略图 / 导出 / 固化读取：原始逻辑笔迹 + 兜最小可见线宽。
+    /// 这三处直接用 `load(pageID:)`，不经 toDevice；v3.36 前被压细的旧笔迹在这里一并自愈，
+    /// 否则主画布恢复了、缩略图却仍是空的（用户实测"连缩略栏也看不见"）。
+    /// by=.identity 只做 clamp、不改几何，对已是 identity 的逻辑 drawing 安全。
+    func loadForDisplay(pageID: UUID) -> PKDrawing {
+        let drawing = load(pageID: pageID)
+        guard !drawing.strokes.isEmpty else { return drawing }
+        return Self.apply(.identity, to: drawing)
+    }
 
     /// 设备坐标 → 逻辑坐标：把「设备画布里的底图 fit 矩形」映射到「铺满逻辑画布」。
     private static func toLogical(_ drawing: PKDrawing, displaySize: CGSize,
@@ -115,8 +121,8 @@ final class InkStore {
         let s = dst.width / src.width
         let t = CGAffineTransform(a: s, b: 0, c: 0, d: s,
                                   tx: dst.minX - src.minX * s, ty: dst.minY - src.minY * s)
-        // 保存方向：线宽不缩放，保持逻辑坐标设备无关、往返幂等。
-        return apply(t, to: drawing, scaleSize: false)
+        // v3.36：保存方向对称兜最小线宽，把已压细的旧笔迹抬回可见并写回（缩略图自愈）。
+        return apply(t, to: drawing)
     }
 
     /// 逻辑坐标 → 设备坐标：把「铺满逻辑画布」映射回「当前设备画布里的底图 fit 矩形」。
@@ -130,8 +136,8 @@ final class InkStore {
         let s = dst.width / src.width
         let t = CGAffineTransform(a: s, b: 0, c: 0, d: s,
                                   tx: dst.minX - src.minX * s, ty: dst.minY - src.minY * s)
-        // 加载方向：线宽同比缩小以保持相对粗细一致，但兜住最小可见线宽防止细笔消失。
-        return apply(t, to: drawing, scaleSize: true, minPointSize: Self.minVisiblePointSize)
+        // v3.36：加载方向同样只兜最小线宽、不缩放，与保存对称，往返收敛不衰减。
+        return apply(t, to: drawing)
     }
 
     // MARK: - schema 标记（区分旧设备坐标 / 新逻辑坐标）
@@ -223,8 +229,8 @@ final class InkStore {
                     let t = CGAffineTransform(a: s, b: 0, c: 0, d: s,
                                               tx: (dst.width - oldDisplay.width * s) / 2,
                                               ty: (dst.height - oldDisplay.height * s) / 2)
-                    // 旧数据迁移写入逻辑坐标：线宽不缩放，与保存方向一致。
-                    logical = Self.apply(t, to: logical, scaleSize: false)
+                    // 旧数据迁移写入逻辑坐标：与保存方向一致，对称兜最小线宽。
+                    logical = Self.apply(t, to: logical)
                 } else {
                     logical = Self.toLogical(logical, displaySize: oldDisplay, backgroundAspect: a)
                 }

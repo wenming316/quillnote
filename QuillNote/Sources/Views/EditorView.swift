@@ -523,7 +523,8 @@ struct EditorView: View {
                                      displaySize: displaySize, backgroundAspect: aspect)
                         },
                         load: { pageID in
-                            ink.load(pageID: pageID)
+                            // v3.36：显示用途兜最小可见线宽（尺寸无效时的兜底加载路径）。
+                            ink.loadForDisplay(pageID: pageID)
                         },
                         // 完整还原：每次从磁盘逻辑坐标重新映射到当前设备画布，幂等不叠加。
                         loadFitted: { pageID, displaySize, aspect in
