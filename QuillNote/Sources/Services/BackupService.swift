@@ -1,7 +1,10 @@
 import Foundation
 
 /// 整库备份服务：每本笔记本独立打包成一个备份文件，文件名直接等于笔记本标题（含中文）。
-/// 备份时下载云端同名文件逐字节比对内容：有变化（含笔迹标记）则 PUT 覆盖同名文件，无变化则跳过。
+/// v3.34 起备份/恢复统一由「最后操作时间戳」（LWW）驱动：笔迹标记会刷新 notebook.json
+/// 的 modifiedAt（见 InkStore.touchNotebook）。备份时本地更新时间严格新于云端才 PUT 覆盖；
+/// 恢复时云端更新时间严格新于本地才替换。两边都不再靠字节比对判断新旧，
+/// 避免未标记的旧设备凭字节差异冲掉另一台设备刚标记的新备份。
 /// 备份后对账回收站：若本地回收站为空，删除云端所有属于回收站文档的备份。
 /// 恢复时从备份内容读取笔记本 id / 修改时间（不再依赖文件名解析），按 id 取云端最新版本。
 /// 打包格式为自研轻量容器（纯 Foundation，零第三方依赖）。
@@ -200,19 +203,6 @@ enum BackupService {
         return entries.sorted { $0.path < $1.path }
     }
 
-    /// 逐字节比对两组条目是否完全一致：先按路径排序，再比对每条的 path 与 content。
-    /// 任何文件（含 .pencil 笔迹、图片、notebook.json）的新增/删除/修改都会被识别，
-    /// 从而让「纯笔迹标记」被正确判定为新版本——不依赖 modifiedAt 是否被刷新。
-    private static func entriesEqual(_ a: [(path: String, data: Data)], _ b: [(path: String, data: Data)]) -> Bool {
-        let sa = a.sorted { $0.path < $1.path }
-        let sb = b.sorted { $0.path < $1.path }
-        guard sa.count == sb.count else { return false }
-        for (x, y) in zip(sa, sb) {
-            if x.path != y.path || x.data != y.data { return false }
-        }
-        return true
-    }
-
     /// 把某本笔记本目录打包成容器数据。
     private static func packNotebook(_ id: UUID, in root: URL) throws -> Data {
         let entries = try collectEntries(id, in: root)
@@ -283,11 +273,11 @@ enum BackupService {
         return result
     }
 
-    // MARK: - 增量备份（中文文件名 + 内容变化覆盖 + 回收站对账）
+    // MARK: - 增量备份（中文文件名 + 时间戳覆盖 + 回收站对账）
 
     /// 对每本笔记本：文件名 = 标题.qnbk。
-    /// 下载云端同名文件，逐字节比对本地与云端的内容（含笔迹）：
-    /// 有新版本（内容变化）则 PUT 覆盖同名文件，完全相同则跳过。
+    /// 下载云端同名文件读取其最后操作时间戳，与本地比较（LWW）：
+    /// 本地更新时间严格更新（含刚做的笔迹标记）则 PUT 覆盖，否则跳过。
     /// 全部备份完成后对账回收站：本地回收站为空时，删除云端所有属于回收站文档的备份。
     static func incrementalBackup(client: WebDAVClient, root: URL) async throws -> Summary {
         let locals = localNotes(in: root)
@@ -300,17 +290,23 @@ enum BackupService {
         }
 
         var s = Summary()
-        // 1) 备份每一本：逐字节比对 → 变化时覆盖。
+        // 1) 备份每一本：时间戳驱动（LWW）—— 只有本地最后操作时间严格新于云端才覆盖。
+        //    v3.34：旧逻辑是「字节不同就覆盖」，跨设备时会让未标记（但字节因 PencilKit
+        //    归一化而不同）的旧设备把另一台设备刚标记的新备份冲掉。改为比时间戳：
+        //    笔迹标记会刷新 notebook.json 的 modifiedAt（见 InkStore.touchNotebook），
+        //    因此「刚标记过」的设备时间戳更新，备份时才能覆盖云端旧版本。
         for note in locals {
             let name = backupFileName(title: note.title)
             var needUpload = true
             if let remote = remoteByName[name] {
                 do {
                     let remoteData = try await client.download(remote.name)
-                    let remoteEntries = try parseContainer(remoteData)
-                    let localEntries = try collectEntries(note.id, in: root)
-                    if entriesEqual(remoteEntries, localEntries) {
-                        // 内容完全一致（含笔迹、文字、图片）→ 未变化，跳过。
+                    let remoteMeta = try self.meta(of: remoteData)
+                    if note.modifiedMs > remoteMeta.modifiedMs {
+                        // 本地最后操作时间更新 → 覆盖云端（含笔迹标记）。
+                        needUpload = true
+                    } else {
+                        // 本地不比云端新（含相等）→ 跳过，绝不覆盖，避免旧设备冲掉新备份。
                         needUpload = false
                         s.skipped += 1
                     }
@@ -320,7 +316,7 @@ enum BackupService {
                     s.skipped += 1
                     if s.firstError == nil { s.firstError = String(localized: "云端备份来自更新版本，已跳过该书") }
                 } catch {
-                    // 读取失败（坏文件/网络/本地异常）→ 保守起见重新上传覆盖，避免漏备。
+                    // 云端文件损坏/读取失败：无法比较时间戳，保守重新上传覆盖，避免漏备。
                     needUpload = true
                 }
             }

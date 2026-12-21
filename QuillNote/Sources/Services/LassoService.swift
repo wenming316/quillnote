@@ -43,17 +43,23 @@ enum LassoService {
     /// 且缩放常不生效。改为把变换「烘焙」进每个控制点坐标，用变换后的点重建 path，
     /// 新 stroke 的 transform 固定为 .identity —— 与原笔迹走同一条稳定渲染/序列化路径。
     static func transform(_ drawing: PKDrawing, indices: Set<Int>,
-                          by transform: CGAffineTransform) -> PKDrawing {
+                          by transform: CGAffineTransform,
+                          sizeScale: CGFloat = 1) -> PKDrawing {
         let strokes = drawing.strokes.enumerated().map { index, stroke -> PKStroke in
             guard indices.contains(index) else { return stroke }
             // 组合：先应用 stroke 自身 transform（点到画布），再应用本次变换。
             let combined = stroke.transform.concatenating(transform)
             // PKStrokePoint.location 只读：用初始化器重建点，保留其余笔触属性，仅替换坐标。
+            // v3.34：跨设备坐标归一化时，线宽（size）必须随几何同比缩放 ——
+            // 否则逻辑坐标↔设备画布映射只缩放位置不缩放线宽，字被缩小而线宽不变，
+            // 同一文档在小屏设备上笔迹显得又粗又浓。套索/图案操作传默认值 1，不受影响。
             let bakedPoints: [PKStrokePoint] = stroke.path.map { point in
+                let scaledSize = CGSize(width: point.size.width * sizeScale,
+                                        height: point.size.height * sizeScale)
                 PKStrokePoint(
                     location: point.location.applying(combined),
                     timeOffset: point.timeOffset,
-                    size: point.size,
+                    size: scaledSize,
                     opacity: point.opacity,
                     force: point.force,
                     azimuth: point.azimuth,

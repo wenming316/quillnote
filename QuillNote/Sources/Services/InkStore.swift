@@ -82,9 +82,14 @@ final class InkStore {
     }
 
     /// 把变换烘焙进控制点（transform 归 .identity），走与套索相同的稳定渲染路径。
+    /// v3.34：等比缩放因子一并传给 LassoService，让线宽（point.size）与几何同比缩放 ——
+    /// 设备坐标↔逻辑坐标互转时只缩放位置会让同一文档在小屏设备上笔迹显得过粗过浓。
     private static func apply(_ t: CGAffineTransform, to drawing: PKDrawing) -> PKDrawing {
         guard !drawing.strokes.isEmpty else { return drawing }
-        return LassoService.transform(drawing, indices: Set(0..<drawing.strokes.count), by: t)
+        // 两个方向的变换都是纯等比缩放（a=d=s, b=c=0），s = hypot(a,b)。
+        let scale = hypot(t.a, t.b)
+        return LassoService.transform(drawing, indices: Set(0..<drawing.strokes.count),
+                                      by: t, sizeScale: scale)
     }
 
     /// 设备坐标 → 逻辑坐标：把「设备画布里的底图 fit 矩形」映射到「铺满逻辑画布」。
@@ -141,9 +146,26 @@ final class InkStore {
 
     // MARK: - 保存 / 加载（编辑器调用）
 
+    /// v3.34：笔迹每次落盘时刷新所属笔记本的 modifiedAt（纯文件 IO，不触碰任何 SwiftUI 状态）。
+    /// 备份/恢复靠 notebook.json 的 modifiedAt 做时间戳比较（LWW，Last-Write-Wins）：
+    /// 笔迹标记若不刷新它，备份包里的修改时间会陈旧，恢复端永远判定「不比本地新」而跳过，
+    /// 于是另一台设备标记的笔迹无法被恢复。加页/文字等变更已由 LibraryStore.update 刷新，
+    /// 唯独笔迹走的 save 路径漏了，这里补上。
+    /// 直接读写磁盘文件，故在视图销毁期（dismantleUIView 触发的 save）调用也绝对安全。
+    func touchNotebook() {
+        let manifest = directory.appendingPathComponent("notebook.json")
+        guard let data = try? Data(contentsOf: manifest),
+              var note = try? JSONDecoder().decode(Notebook.self, from: data) else { return }
+        note.modifiedAt = Date()
+        if let out = try? JSONEncoder().encode(note) {
+            try? out.write(to: manifest, options: .atomic)
+        }
+    }
+
     /// 兼容旧调用：原样写入（空白页直通使用）。
     func save(_ drawing: PKDrawing, pageID: UUID) {
         writeRaw(drawing, pageID: pageID)
+        touchNotebook()
     }
 
     /// 编辑器保存：把当前设备坐标笔迹归一化为逻辑坐标写盘（文档/图片页）。
@@ -153,6 +175,7 @@ final class InkStore {
         guard let a = backgroundAspect, a > 0, displaySize.width > 4, displaySize.height > 4 else {
             writeRaw(drawing, pageID: pageID)
             saveCanvasSize(displaySize, pageID: pageID)
+            touchNotebook()
             return
         }
         let logical = Self.toLogical(drawing, displaySize: displaySize, backgroundAspect: a)
@@ -160,6 +183,8 @@ final class InkStore {
         markLogicalSchema(pageID)
         // 逻辑画布尺寸供导出器 1:1 复刻布局、精确对齐笔迹与底图。
         saveCanvasSize(Self.logicalCanvasSize(backgroundAspect: a), pageID: pageID)
+        // v3.34：笔迹落盘即刷新笔记本时间戳，让备份/恢复的 LWW 比较可信。
+        touchNotebook()
     }
 
     /// 编辑器加载：读逻辑坐标笔迹，映射回当前设备画布坐标系。
