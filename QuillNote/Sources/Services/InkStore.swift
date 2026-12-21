@@ -82,15 +82,28 @@ final class InkStore {
     }
 
     /// 把变换烘焙进控制点（transform 归 .identity），走与套索相同的稳定渲染路径。
-    /// v3.34：等比缩放因子一并传给 LassoService，让线宽（point.size）与几何同比缩放 ——
-    /// 设备坐标↔逻辑坐标互转时只缩放位置会让同一文档在小屏设备上笔迹显得过粗过浓。
-    private static func apply(_ t: CGAffineTransform, to drawing: PKDrawing) -> PKDrawing {
+    ///
+    /// 两个方向语义不同（v3.35 定稿，务必分清，否则跨设备要么过粗要么细笔消失）：
+    /// - 保存方向 toLogical（设备→逻辑，scale>1 放大）：sizeScale=1，线宽**不缩放**，保持
+    ///   逻辑坐标下的 size 设备无关。这样与 v2.43~v3.33 的历史数据一致，且往返幂等——
+    ///   若在这里也放大 size，小屏加载再缩回会把细笔压到不可见（v3.34 的坑）。
+    /// - 加载方向 toDevice（逻辑→设备，scale<1 缩小）：sizeScale=scale，线宽随几何同比缩小
+    ///   以保持跨设备相对粗细一致，同时用 minPointSize 兜住最小可见线宽，防止细笔消失。
+    ///
+    /// 参数 minPointSize 只对加载方向传值；保存方向必须传 0。
+    private static func apply(_ t: CGAffineTransform, to drawing: PKDrawing,
+                              scaleSize: Bool, minPointSize: CGFloat = 0) -> PKDrawing {
         guard !drawing.strokes.isEmpty else { return drawing }
-        // 两个方向的变换都是纯等比缩放（a=d=s, b=c=0），s = hypot(a,b)。
-        let scale = hypot(t.a, t.b)
+        let scale = hypot(t.a, t.b)  // 纯等比缩放（a=d=s, b=c=0）
         return LassoService.transform(drawing, indices: Set(0..<drawing.strokes.count),
-                                      by: t, sizeScale: scale)
+                                      by: t,
+                                      sizeScale: scaleSize ? scale : 1,
+                                      minPointSize: minPointSize)
     }
+
+    /// 加载方向的最小可见线宽（设备 point）。3x 屏约 3 物理像素，保证细笔可见；
+    /// 粗笔基数远大于它，不受影响。仅作用于显示副本，不写回逻辑坐标，故不破坏幂等。
+    private static let minVisiblePointSize: CGFloat = 1.0
 
     /// 设备坐标 → 逻辑坐标：把「设备画布里的底图 fit 矩形」映射到「铺满逻辑画布」。
     private static func toLogical(_ drawing: PKDrawing, displaySize: CGSize,
@@ -102,7 +115,8 @@ final class InkStore {
         let s = dst.width / src.width
         let t = CGAffineTransform(a: s, b: 0, c: 0, d: s,
                                   tx: dst.minX - src.minX * s, ty: dst.minY - src.minY * s)
-        return apply(t, to: drawing)
+        // 保存方向：线宽不缩放，保持逻辑坐标设备无关、往返幂等。
+        return apply(t, to: drawing, scaleSize: false)
     }
 
     /// 逻辑坐标 → 设备坐标：把「铺满逻辑画布」映射回「当前设备画布里的底图 fit 矩形」。
@@ -116,7 +130,8 @@ final class InkStore {
         let s = dst.width / src.width
         let t = CGAffineTransform(a: s, b: 0, c: 0, d: s,
                                   tx: dst.minX - src.minX * s, ty: dst.minY - src.minY * s)
-        return apply(t, to: drawing)
+        // 加载方向：线宽同比缩小以保持相对粗细一致，但兜住最小可见线宽防止细笔消失。
+        return apply(t, to: drawing, scaleSize: true, minPointSize: Self.minVisiblePointSize)
     }
 
     // MARK: - schema 标记（区分旧设备坐标 / 新逻辑坐标）
@@ -208,7 +223,8 @@ final class InkStore {
                     let t = CGAffineTransform(a: s, b: 0, c: 0, d: s,
                                               tx: (dst.width - oldDisplay.width * s) / 2,
                                               ty: (dst.height - oldDisplay.height * s) / 2)
-                    logical = Self.apply(t, to: logical)
+                    // 旧数据迁移写入逻辑坐标：线宽不缩放，与保存方向一致。
+                    logical = Self.apply(t, to: logical, scaleSize: false)
                 } else {
                     logical = Self.toLogical(logical, displaySize: oldDisplay, backgroundAspect: a)
                 }

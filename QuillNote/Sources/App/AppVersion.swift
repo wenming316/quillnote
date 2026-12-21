@@ -9,7 +9,7 @@ enum AppVersion {
     /// 主版本。
     static let major = 3
     /// 次版本（百分位，00–99）。
-    static let minor = 34
+    static let minor = 35
 
     /// 完整版本号，如 "1.00"。
     static let number: String = String(format: "%d.%02d", major, minor)
@@ -28,6 +28,11 @@ struct AppRelease: Identifiable {
 /// 每条只列该版本新增的主要功能与关键变化。
 enum ReleaseHistory {
     static let items: [AppRelease] = [
+        AppRelease(version: "3.35", highlights: [
+            "修复小屏设备细笔迹消失：线宽同比缩放时兜住最小可见线宽，粗笔仍保持跨设备相对一致",
+            "缩略图与主画布笔迹显示恢复一致，细笔迹不再只在缩略图可见",
+            "保存方向线宽不缩放，保证逻辑坐标设备无关与跨设备往返幂等"
+        ]),
         AppRelease(version: "3.34", highlights: [
             "跨设备笔迹粗细一致：线宽随设备坐标↔逻辑坐标变换同比缩放，同一文档在 iPad 与 iPhone 上显示粗细不再迥然不同",
             "笔迹标记固定时间戳：每笔落盘即刷新笔记本最后操作时间，备份/恢复据此判断新旧",

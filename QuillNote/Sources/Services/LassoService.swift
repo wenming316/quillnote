@@ -44,22 +44,30 @@ enum LassoService {
     /// 新 stroke 的 transform 固定为 .identity —— 与原笔迹走同一条稳定渲染/序列化路径。
     static func transform(_ drawing: PKDrawing, indices: Set<Int>,
                           by transform: CGAffineTransform,
-                          sizeScale: CGFloat = 1) -> PKDrawing {
+                          sizeScale: CGFloat = 1,
+                          minPointSize: CGFloat = 0) -> PKDrawing {
         let strokes = drawing.strokes.enumerated().map { index, stroke -> PKStroke in
             guard indices.contains(index) else { return stroke }
             // 组合：先应用 stroke 自身 transform（点到画布），再应用本次变换。
             let combined = stroke.transform.concatenating(transform)
             // PKStrokePoint.location 只读：用初始化器重建点，保留其余笔触属性，仅替换坐标。
-            // v3.34：跨设备坐标归一化时，线宽（size）必须随几何同比缩放 ——
+            // v3.34：跨设备坐标归一化时，线宽（size）随几何同比缩放 ——
             // 否则逻辑坐标↔设备画布映射只缩放位置不缩放线宽，字被缩小而线宽不变，
             // 同一文档在小屏设备上笔迹显得又粗又浓。套索/图案操作传默认值 1，不受影响。
+            // v3.35：同比缩放到小屏会把细笔压到渲染阈值以下而「看不见」（粗笔不受影响、
+            // 缩略图走逻辑坐标 1:1 渲染故可见）。加载方向另传 minPointSize 兜住最小可见线宽。
             let bakedPoints: [PKStrokePoint] = stroke.path.map { point in
-                let scaledSize = CGSize(width: point.size.width * sizeScale,
-                                        height: point.size.height * sizeScale)
+                var w = point.size.width * sizeScale
+                var h = point.size.height * sizeScale
+                if minPointSize > 0 {
+                    w = max(w, minPointSize)
+                    h = max(h, minPointSize)
+                }
+                let sized = CGSize(width: w, height: h)
                 return PKStrokePoint(
                     location: point.location.applying(combined),
                     timeOffset: point.timeOffset,
-                    size: scaledSize,
+                    size: sized,
                     opacity: point.opacity,
                     force: point.force,
                     azimuth: point.azimuth,
