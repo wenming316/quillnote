@@ -56,6 +56,10 @@ struct InkCanvasView: UIViewRepresentable {
     /// 系统画笔模式：true 时由系统 PKToolPicker 管理工具与压感（原生墨水），
     /// 不再用 config.makeTool() 覆盖 canvas.tool；false 时用自研 InkToolbar 配置。
     var systemToolMode: Bool = false
+    /// v3.33：是否处于「手形浏览态」。手形浏览只在经典笔模式存在：
+    /// 系统笔模式下恒为 false —— 不论经典笔此前选的是手形还是其它画笔，
+    /// 切到系统笔后都让所有系统画笔生效（drawingPolicy=.anyInput、单指可画、双指翻页）。
+    private var usesHandBrowse: Bool { !self.systemToolMode && self.config.kind == .hand }
     /// 复位缩放令牌：父视图递增此值将画布缩放回 1x。
     var resetZoomToken: Int = 0
     /// 缩放/平移同步回调：把画布内部 zoom 视图的缩放倍率与视觉原点回传给父视图，
@@ -87,9 +91,9 @@ struct InkCanvasView: UIViewRepresentable {
         canvas.drawing = initial
         // 手形浏览态：.pencilOnly 让手指触摸不产生笔迹，仅用于滚动/平移/翻页；
         // Apple Pencil 仍可直接书写。书写工具态：.anyInput 手指与 Pencil 均可写。
-        // 系统画笔模式交还给系统默认（.anyInput），让系统工具条的"仅 Pencil"开关生效。
-        canvas.drawingPolicy = (!self.systemToolMode && self.config.kind == .hand)
-            ? .pencilOnly : .anyInput
+        // v3.33：手形浏览只在经典笔模式生效（usesHandBrowse 已含 !systemToolMode）。
+        // 系统笔模式下恒为 .anyInput —— 不论经典笔此前选的是什么工具，所有系统画笔都生效。
+        canvas.drawingPolicy = self.usesHandBrowse ? .pencilOnly : .anyInput
         canvas.backgroundColor = .clear
         canvas.isOpaque = false
         // 显式裁剪：放大后 UIScrollView 内容不得溢出画布区域，避免覆盖/拦截左侧缩略栏的触摸。
@@ -132,7 +136,8 @@ struct InkCanvasView: UIViewRepresentable {
         coord.onInkChanged = self.onInkChanged
         coord.onZoom = self.onZoom
         // 手形模式：单指即可触发翻页手势（此时画布不绘制，无冲突）；书写模式仍要求双指。
-        coord.handMode = (self.config.kind == .hand)
+        // v3.33：系统笔模式恒为 false（单指留给绘制、双指翻页），手形浏览只属经典笔模式。
+        coord.handMode = self.usesHandBrowse
         return canvas
     }
 
@@ -202,13 +207,16 @@ struct InkCanvasView: UIViewRepresentable {
                 Coordinator.systemPicker.addObserver(canvas)
                 canvas.becomeFirstResponder()
                 (canvas as? PickerAwareCanvas)?.wantsFirstResponderOnWindow = true
+                // v3.33：系统笔模式一律 .anyInput，不论经典笔此前选的是手形还是其它画笔，
+                // 所有系统画笔都生效（手指触摸可绘制）。手形浏览态只属于经典笔模式。
+                canvas.drawingPolicy = .anyInput
             } else {
                 // 切回经典：隐藏系统工具条、移除观察，恢复自研工具配置。
                 (canvas as? PickerAwareCanvas)?.wantsFirstResponderOnWindow = false
                 Coordinator.systemPicker.removeObserver(canvas)
                 Coordinator.systemPicker.setVisible(false, forFirstResponder: canvas)
                 canvas.tool = self.config.makeTool()
-                canvas.drawingPolicy = (self.config.kind == .hand) ? .pencilOnly : .anyInput
+                canvas.drawingPolicy = self.usesHandBrowse ? .pencilOnly : .anyInput
                 coord.lastConfig = self.config
             }
         }
@@ -216,7 +224,7 @@ struct InkCanvasView: UIViewRepresentable {
         // 系统画笔模式下完全跳过，避免覆盖用户刚在系统工具条选好的笔。
         if !self.systemToolMode && coord.lastConfig != self.config {
             canvas.tool = self.config.makeTool()
-            canvas.drawingPolicy = (self.config.kind == .hand) ? .pencilOnly : .anyInput
+            canvas.drawingPolicy = self.usesHandBrowse ? .pencilOnly : .anyInput
             coord.lastConfig = self.config
         }
         // 套索模式切换：禁用/恢复画布交互，避免套索手势与手写冲突。
@@ -231,7 +239,7 @@ struct InkCanvasView: UIViewRepresentable {
         coord.onPageSwipe = self.onPageSwipe
         coord.onInkChanged = self.onInkChanged
         coord.onZoom = self.onZoom
-        coord.handMode = (self.config.kind == .hand)
+        coord.handMode = self.usesHandBrowse
     }
 
     /// 视图销毁（退出编辑器 / 换页）时强制保存最终笔迹 —— 防丢失核心。

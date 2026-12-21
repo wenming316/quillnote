@@ -9,7 +9,7 @@ enum AppVersion {
     /// 主版本。
     static let major = 3
     /// 次版本（百分位，00–99）。
-    static let minor = 32
+    static let minor = 33
 
     /// 完整版本号，如 "1.00"。
     static let number: String = String(format: "%d.%02d", major, minor)
@@ -28,6 +28,11 @@ struct AppRelease: Identifiable {
 /// 每条只列该版本新增的主要功能与关键变化。
 enum ReleaseHistory {
     static let items: [AppRelease] = [
+        AppRelease(version: "3.33", highlights: [
+            "优化画笔模式切换：不论经典笔此前选的是手形还是其它画笔，切到系统笔后所有系统画笔都生效",
+            "系统笔模式下手指可正常绘制（不再沿用经典笔手形的仅浏览行为），翻页改由双指滑动完成",
+            "手形浏览态只保留在经典笔模式，模式切换互不影响各自画笔行为"
+        ]),
         AppRelease(version: "3.32", highlights: [
             "根治「撤销一次吃掉整批笔画」：撤销历史按笔画逐条重建，一次撤销恰好去掉一笔",
             "根治「已撤销的旧笔迹成批复活」：撤销/重做快照改存不可变字节，不再被 PencilKit 原地改写",
