@@ -42,22 +42,28 @@ enum LassoService {
     /// 修改 transform 后再渲染/序列化会触发 PencilKit 内部崩溃（表现为点选插入图案即闪退），
     /// 且缩放常不生效。改为把变换「烘焙」进每个控制点坐标，用变换后的点重建 path，
     /// 新 stroke 的 transform 固定为 .identity —— 与原笔迹走同一条稳定渲染/序列化路径。
+    /// - pointSizeScale：线宽同比缩放系数（v3.41）。坐标缩放 s 时线宽也 ×s，
+    ///   保存方向必须传 1/s 严格互逆，保证「打开-保存」往返幂等、不衰减。
+    ///   套索/图案等默认 1（线宽不变），不受影响。
+    /// - minPointSize：缩放后再兜的最小线宽。只应在「设备显示方向」使用：
+    ///   加载兜底 + 保存不兜底 ⇒ 逻辑线宽单调收敛到 max(原值, 下限/s)，有界不衰减；
+    ///   若两方向都兜同一固定值会破坏互逆（v3.36 前的衰减根因之一）。
     static func transform(_ drawing: PKDrawing, indices: Set<Int>,
                           by transform: CGAffineTransform,
-                          minPointSize: CGFloat = 0) -> PKDrawing {
+                          minPointSize: CGFloat = 0,
+                          pointSizeScale: CGFloat = 1) -> PKDrawing {
         let strokes = drawing.strokes.enumerated().map { index, stroke -> PKStroke in
             guard indices.contains(index) else { return stroke }
             // 组合：先应用 stroke 自身 transform（点到画布），再应用本次变换。
             let combined = stroke.transform.concatenating(transform)
             // PKStrokePoint.location 只读：用初始化器重建点，保留其余笔触属性，仅替换坐标。
-            // v3.36：回退 v3.34/v3.35 的 size 同比缩放。跨设备缩放比过大时，细笔绝对线宽
-            // 被压到渲染阈值以下「看不见」；且加载缩放/保存不缩放的不对称会让 size 每次
-            // 打开-保存都衰减，越用越淡，连缩略图（读逻辑坐标）一并被拖垮。
-            // 现在 size 原样保留（v3.33 的稳妥行为），仅用 minPointSize 兜住最小可见线宽；
-            // 该下限在保存/加载两方向对称生效，收敛幂等，不再衰减。套索/图案传 0 不受影响。
+            // v3.41：线宽按 pointSizeScale 同比缩放（加载 ×s、保存 ×1/s，严格互逆），
+            // 同一笔迹在任何设备上的「相对粗细」一致；v3.34/35 衰减的根因是只缩加载
+            // 不缩保存，本版两方向对称后往返幂等。minPointSize 仅在显示方向兜底，
+            // 收敛有界（见方法注释）。套索/图案传默认值，行为与 v3.36 完全一致。
             let bakedPoints: [PKStrokePoint] = stroke.path.map { point in
-                var w = point.size.width
-                var h = point.size.height
+                var w = point.size.width * pointSizeScale
+                var h = point.size.height * pointSizeScale
                 if minPointSize > 0 {
                     w = max(w, minPointSize)
                     h = max(h, minPointSize)
