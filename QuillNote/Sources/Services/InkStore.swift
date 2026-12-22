@@ -4,18 +4,18 @@ import PencilKit
 
 /// 手写笔迹持久化：每页一个 .pencil 文件，存于笔记本目录内。
 ///
-/// v3.40 坐标架构主迁移（OwlLuna 式，根治跨设备线宽/错位）：
-///  - 磁盘、画布、撤销栈、导出里的 drawing **一律是页面点坐标（逻辑画布，长边 1400）**，
-///    永不因设备尺寸变化被烘焙、缩放或改写。
-///  - 设备适配不再改 PKStrokePoint，全部由画布的 `zoomScale = base × user` + `contentOffset`
-///    承担（见 InkCanvasView.applyViewport）；PencilKit 按 zoomScale 重光栅化笔迹，
-///    线宽天然与底图等比、任意缩放都清晰，磁盘数据零回写、完全幂等。
-///  - 空白页同样纳入逻辑画布（锚 = 纸张比例），不再有设备坐标直通这一漏网之鱼。
-///  - 旧数据一次性迁移：schema<2 的设备坐标笔迹用 .canvas 记录的旧画布尺寸作锚转到逻辑坐标，
-///    写 schema 标记避免重复；schema≥2 的逻辑坐标笔迹直接可用，历史资产零改动。
+/// v2.43 坐标系重构（跨设备错位根治）：
+/// 旧版把「设备屏幕绝对坐标」直接写盘，iPad 大画布写的笔迹恢复到 iPhone 小画布后
+/// 按比例放大错位；v2.31–2.33 试图在读取时用「笔迹边界 + 溢出阈值」猜测源画布反推，
+/// 判据脆弱、不幂等，反复失效。
 ///
-/// 历史：v2.43 建立逻辑坐标；v3.34/v3.35 曾试图在加载/保存时缩放 point.size，导致细笔越用越细；
-/// v3.36 回退为对称 3pt clamp 兜底；v3.40 彻底移除一切坐标烘焙与线宽兜底，改由 zoomScale 渲染。
+/// 新版改为设备无关的「逻辑坐标系」：
+///  - 文档/图片页以「底图在画布中的 aspectFit 矩形」为锚，把笔迹归一化到固定逻辑画布
+///    （长边 1400，比例 = 底图比例）。底图本身跨设备是同一张图，因此这套坐标恒定。
+///  - 保存：设备坐标 → 逻辑坐标；加载：逻辑坐标 → 当前设备坐标。两个变换严格互逆、幂等。
+///  - 备份里搬运的永远是逻辑坐标，恢复到任何分辨率都按目标设备 fit 矩形精确还原。
+///  - 空白页没有设备无关锚点，保持原有「设备坐标直通」行为，不动它。
+///  - 旧数据一次性迁移：用 .canvas 记录的旧画布尺寸作锚转到逻辑坐标，写 schema 标记避免重复。
 final class InkStore {
     private let fileManager = FileManager.default
     private let directory: URL
@@ -81,32 +81,63 @@ final class InkStore {
         aspectFitRect(CGSize(width: a, height: 1), in: display)
     }
 
-    /// 对旧设备坐标笔迹执行一次性的几何迁移（transform 烘焙进控制点，transform 归 .identity）。
-    /// 仅用于 schema<2 的历史数据一次性迁移；**不缩放 point.size、不 clamp 线宽**，
-    /// 纯粹把坐标从旧设备画布映射到逻辑画布，线宽语义保持原样（由渲染期 zoomScale 保证等比）。
-    private static func migrateGeometry(_ t: CGAffineTransform, of drawing: PKDrawing) -> PKDrawing {
+    /// 把坐标变换烘焙进控制点（transform 归 .identity），走与套索相同的稳定渲染路径。
+    ///
+    /// v3.36 定稿——两方向**完全对称**，这是根治跨设备线宽问题的关键：
+    /// - 线宽（point.size）**永不随坐标变换缩放**，回到 v3.33 的稳妥行为。v3.34/v3.35
+    ///   让 size 随 s 缩放，而 onSave 会把缩放后的 size 原样写回逻辑坐标（缩略图数据源），
+    ///   于是每次打开-保存都把变细的 size 固化进磁盘 → 越用越淡直至看不见。
+    /// - 两方向都 clamp 到同一个 minVisiblePointSize：收敛、幂等、不再衰减；且下限
+    ///   写回逻辑坐标后，已被 v3.34/v3.35 压细的旧笔迹会自动抬回可见，缩略图随之恢复。
+    /// - 只改坐标（location），不改线宽语义；粗笔基数远大于下限，不受影响。
+    private static func apply(_ t: CGAffineTransform, to drawing: PKDrawing) -> PKDrawing {
         guard !drawing.strokes.isEmpty else { return drawing }
         return LassoService.transform(drawing, indices: Set(0..<drawing.strokes.count),
-                                      by: t, minPointSize: 0)
+                                      by: t, minPointSize: Self.minVisiblePointSize)
     }
 
-    /// 供缩略图 / 导出 / 固化读取：直通原始逻辑笔迹（v3.40 起不再 clamp、不再兜底）。
-    /// 保留此入口是为了让导出/缩略图与画布显示的数据源完全同一份，杜绝三者不一致。
+    /// 最小可见线宽（逻辑 point）。取 3pt：接近 v3.33 正常手写笔迹的量级，
+    /// 恢复"难看但能看"的观感，同时把被 v3.34/v3.35 压到 1pt 的旧笔迹抬回可见。
+    /// 保存/加载对称生效，收敛幂等；用户接受"略粗但能看"，优先保证不消失。
+    private static let minVisiblePointSize: CGFloat = 3.0
+
+    /// 供缩略图 / 导出 / 固化读取：原始逻辑笔迹 + 兜最小可见线宽。
+    /// 这三处直接用 `load(pageID:)`，不经 toDevice；v3.36 前被压细的旧笔迹在这里一并自愈，
+    /// 否则主画布恢复了、缩略图却仍是空的（用户实测"连缩略栏也看不见"）。
+    /// by=.identity 只做 clamp、不改几何，对已是 identity 的逻辑 drawing 安全。
     func loadForDisplay(pageID: UUID) -> PKDrawing {
-        load(pageID: pageID)
+        let drawing = load(pageID: pageID)
+        guard !drawing.strokes.isEmpty else { return drawing }
+        return Self.apply(.identity, to: drawing)
     }
 
-    /// 旧设备坐标 → 逻辑坐标（一次性迁移专用）：把「旧设备画布里的底图 fit 矩形」映射到「铺满逻辑画布」。
-    private static func legacyToLogical(_ drawing: PKDrawing, oldDisplay: CGSize,
-                                        backgroundAspect a: CGFloat) -> PKDrawing {
-        let src = fittedRect(backgroundAspect: a, in: oldDisplay)
+    /// 设备坐标 → 逻辑坐标：把「设备画布里的底图 fit 矩形」映射到「铺满逻辑画布」。
+    private static func toLogical(_ drawing: PKDrawing, displaySize: CGSize,
+                                  backgroundAspect a: CGFloat) -> PKDrawing {
+        let src = fittedRect(backgroundAspect: a, in: displaySize)
         let dst = CGRect(origin: .zero, size: logicalCanvasSize(backgroundAspect: a))
         guard src.width > 1, dst.width > 1 else { return drawing }
-        guard oldDisplay.width > 4, oldDisplay.height > 4 else { return drawing }
+        guard displaySize.width > 4, displaySize.height > 4 else { return drawing }
         let s = dst.width / src.width
         let t = CGAffineTransform(a: s, b: 0, c: 0, d: s,
                                   tx: dst.minX - src.minX * s, ty: dst.minY - src.minY * s)
-        return migrateGeometry(t, of: drawing)
+        // v3.36：保存方向对称兜最小线宽，把已压细的旧笔迹抬回可见并写回（缩略图自愈）。
+        return apply(t, to: drawing)
+    }
+
+    /// 逻辑坐标 → 设备坐标：把「铺满逻辑画布」映射回「当前设备画布里的底图 fit 矩形」。
+    /// 与 toLogical 严格互逆。
+    private static func toDevice(_ drawing: PKDrawing, displaySize: CGSize,
+                                 backgroundAspect a: CGFloat) -> PKDrawing {
+        let src = CGRect(origin: .zero, size: logicalCanvasSize(backgroundAspect: a))
+        let dst = fittedRect(backgroundAspect: a, in: displaySize)
+        guard src.width > 1, dst.width > 1 else { return drawing }
+        guard displaySize.width > 4, displaySize.height > 4 else { return drawing }
+        let s = dst.width / src.width
+        let t = CGAffineTransform(a: s, b: 0, c: 0, d: s,
+                                  tx: dst.minX - src.minX * s, ty: dst.minY - src.minY * s)
+        // v3.36：加载方向同样只兜最小线宽、不缩放，与保存对称，往返收敛不衰减。
+        return apply(t, to: drawing)
     }
 
     // MARK: - schema 标记（区分旧设备坐标 / 新逻辑坐标）
@@ -152,53 +183,56 @@ final class InkStore {
         }
     }
 
-    /// 兼容旧调用：原样写入（页复制/纯直通使用）。
+    /// 兼容旧调用：原样写入（空白页直通使用）。
     func save(_ drawing: PKDrawing, pageID: UUID) {
         writeRaw(drawing, pageID: pageID)
         touchNotebook()
     }
 
-    /// 编辑器保存（v3.40）：drawing 已是逻辑坐标，直接写盘，不做任何坐标/线宽变换。
-    /// 尺寸/比例参数仅用于记录逻辑画布尺寸与 schema 标记，不再参与笔迹计算。
+    /// 编辑器保存：把当前设备坐标笔迹归一化为逻辑坐标写盘（文档/图片页）。
+    /// 空白页（aspect=nil）直通，保持原有行为。
     func save(_ drawing: PKDrawing, pageID: UUID, displaySize: CGSize,
               backgroundAspect: CGFloat?) {
-        writeRaw(drawing, pageID: pageID)
-        // 逻辑画布尺寸供导出器 1:1 复刻布局、精确对齐笔迹与底图。
-        // 空白页（aspect=nil）用纸张 A4 比例兜底，纳入同一逻辑坐标体系。
-        if let a = backgroundAspect, a > 0 {
-            markLogicalSchema(pageID)
-            saveCanvasSize(Self.logicalCanvasSize(backgroundAspect: a), pageID: pageID)
-        } else {
-            markLogicalSchema(pageID)
-            saveCanvasSize(Self.logicalCanvasSize(backgroundAspect: nil), pageID: pageID)
+        guard let a = backgroundAspect, a > 0, displaySize.width > 4, displaySize.height > 4 else {
+            writeRaw(drawing, pageID: pageID)
+            saveCanvasSize(displaySize, pageID: pageID)
+            touchNotebook()
+            return
         }
-        // 笔迹落盘即刷新笔记本时间戳，让备份/恢复的 LWW 比较可信。
+        let logical = Self.toLogical(drawing, displaySize: displaySize, backgroundAspect: a)
+        writeRaw(logical, pageID: pageID)
+        markLogicalSchema(pageID)
+        // 逻辑画布尺寸供导出器 1:1 复刻布局、精确对齐笔迹与底图。
+        saveCanvasSize(Self.logicalCanvasSize(backgroundAspect: a), pageID: pageID)
+        // v3.34：笔迹落盘即刷新笔记本时间戳，让备份/恢复的 LWW 比较可信。
         touchNotebook()
     }
 
-    /// 编辑器加载（v3.40）：直接返回逻辑坐标笔迹，供画布以 zoomScale 渲染，不做 toDevice 烘焙。
-    /// 含 schema<2 旧设备坐标的一次性迁移（用 .canvas 记录的旧画布尺寸作锚）：
+    /// 编辑器加载：读逻辑坐标笔迹，映射回当前设备画布坐标系。
+    /// 含旧数据一次性迁移（用 .canvas 记录的旧画布尺寸作锚）。
+    /// v3.16：空白页也纳入逻辑坐标（锚=纸张比例），isBlank 决定旧数据迁移方式：
     /// 文档页旧笔迹锚在「底图 fit 矩形」，空白页旧笔迹铺满整块设备画布，
     /// 因此空白页迁移用整幅等比缩放，避免 fit 裁掉边缘笔画。
-    /// 迁移后写回磁盘并打 schema 标记，之后所有读取都是零改写的直通。
     func load(pageID: UUID, displaySize: CGSize, backgroundAspect: CGFloat?,
               isBlank: Bool = false) -> PKDrawing {
         var logical = load(pageID: pageID)
         guard let a = backgroundAspect, a > 0 else { return logical }
 
-        // 旧格式（设备坐标）一次性迁移到逻辑坐标；schema≥2 的逻辑笔迹零改写直通。
+        // 旧格式（设备坐标）一次性迁移到逻辑坐标。
         if !logical.strokes.isEmpty && !hasLogicalSchema(pageID) {
             let oldDisplay = canvasSize(for: pageID) ?? logical.bounds.size
             if oldDisplay.width > 4, oldDisplay.height > 4 {
                 if isBlank {
+                    // 空白页：旧笔迹铺满整块设备画布 → 等比映射到逻辑画布（保留全部笔画并居中）。
                     let dst = Self.logicalCanvasSize(backgroundAspect: a)
                     let s = min(dst.width / oldDisplay.width, dst.height / oldDisplay.height)
                     let t = CGAffineTransform(a: s, b: 0, c: 0, d: s,
                                               tx: (dst.width - oldDisplay.width * s) / 2,
                                               ty: (dst.height - oldDisplay.height * s) / 2)
-                    logical = Self.migrateGeometry(t, of: logical)
+                    // 旧数据迁移写入逻辑坐标：与保存方向一致，对称兜最小线宽。
+                    logical = Self.apply(t, to: logical)
                 } else {
-                    logical = Self.legacyToLogical(logical, oldDisplay: oldDisplay, backgroundAspect: a)
+                    logical = Self.toLogical(logical, displaySize: oldDisplay, backgroundAspect: a)
                 }
                 writeRaw(logical, pageID: pageID)
             }
@@ -206,7 +240,8 @@ final class InkStore {
             saveCanvasSize(Self.logicalCanvasSize(backgroundAspect: a), pageID: pageID)
         }
 
-        return logical
+        guard displaySize.width > 4, displaySize.height > 4 else { return logical }
+        return Self.toDevice(logical, displaySize: displaySize, backgroundAspect: a)
     }
 
     /// 删除某页笔迹及配套文件。
