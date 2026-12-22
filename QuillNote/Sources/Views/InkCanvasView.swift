@@ -146,6 +146,9 @@ struct InkCanvasView: UIViewRepresentable {
         // 手形模式：单指即可触发翻页手势（此时画布不绘制，无冲突）；书写模式仍要求双指。
         // v3.33：系统笔模式恒为 false（单指留给绘制、双指翻页），手形浏览只属经典笔模式。
         coord.handMode = self.usesHandBrowse
+        // v3.40：初始 zoomScale=base（≠1），必须主动回传一次让装饰层首帧即对齐，
+        // 否则会等用户捏合才触发 reportZoom，期间背景/文字/图片按 scale=1 错位。
+        coord.reportZoom(canvas)
         return canvas
     }
 
@@ -323,12 +326,14 @@ struct InkCanvasView: UIViewRepresentable {
 
         /// 缩放或平移时，把内部 zoom 视图相对画布可视区域的实时几何回传，
         /// 供 SwiftUI 背景层套用完全相同的变换，确保纸型/底图/文字与笔迹对齐。
-        private func reportZoom(_ scrollView: UIScrollView) {
-            guard let zoomed = scrollView.subviews.first else { return }
+        func reportZoom(_ scrollView: UIScrollView) {
             // zoomed.frame 是 zoom 视图在 scrollView 内容坐标系中的 frame（已含变换）。
             // 相对可视区域左上角：origin = zoomed.frame.origin - contentOffset。
-            let origin = CGPoint(x: zoomed.frame.origin.x - scrollView.contentOffset.x,
-                                 y: zoomed.frame.origin.y - scrollView.contentOffset.y)
+            // makeUIView 阶段 subviews 可能尚未就绪，此时退回 (0,0) - contentOffset，
+            // 确保初始 base 缩放仍被回传（v3.40 首帧装饰层对齐依赖此值）。
+            let zoomedOrigin = scrollView.subviews.first?.frame.origin ?? .zero
+            let origin = CGPoint(x: zoomedOrigin.x - scrollView.contentOffset.x,
+                                 y: zoomedOrigin.y - scrollView.contentOffset.y)
             self.onZoom?(scrollView.zoomScale, origin)
         }
 
