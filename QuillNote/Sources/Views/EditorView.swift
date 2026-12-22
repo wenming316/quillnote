@@ -460,34 +460,17 @@ struct EditorView: View {
 
             VStack(spacing: 0) {
                 GeometryReader { canvasGeo in
-                // docFrame = 文档底图在「整块可用画布」中 aspectFit 后的实际矩形，
-                // 与 InkStore.fittedRect、AssetPageBackground.scaledToFit 完全同规则。
-                // v3.17：docFrame 只作为「笔迹/底图坐标锚点」，不再用来裁剪画布可视区。
-                // 画布 view 铺满整块可用区域（可见区最大化），放大后可自由平移浏览，
-                // 标记仍锚定 docFrame（文档版面逻辑坐标），平移时随文档一起移动。
-                // 空白页沿用整块画布，行为不变。
-                let docFrame: CGRect = {
-                    guard let a = bgAspect, a > 0.05, a < 20,
-                          canvasGeo.size.width > 4, canvasGeo.size.height > 4 else {
-                        return CGRect(origin: .zero, size: canvasGeo.size)
-                    }
-                    let scale = min(canvasGeo.size.width / a, canvasGeo.size.height)
-                    let w = a * scale, h = scale
-                    return CGRect(x: (canvasGeo.size.width - w) / 2,
-                                  y: (canvasGeo.size.height - h) / 2,
-                                  width: w, height: h)
-                }()
                 // v3.40：逻辑画布尺寸（页面点，长边 1400，比例 = 底图/纸张比例）。
                 // 画布 drawing、背景、文字、图片、套索、导出全部共用这一坐标系；
                 // 设备适配 = 总缩放 totalZoom = base×user，由画布 zoomScale 承载并回传装饰层。
                 let logical = InkStore.logicalCanvasSize(backgroundAspect: bgAspect)
-                // v3.40 统一逻辑坐标空间：
-                //   画布 view 铺在 docFrame（逻辑画布 fit 后的纸张矩形）上，
-                //   drawing 恒持逻辑坐标，zoomScale = base×user、contentOffset 由 UIScrollView 维护；
+                // v3.40 统一逻辑坐标空间（P1 PoC 同构 + 铺满可用交互区）：
+                //   画布 view 铺满整块可用区，drawing 恒持逻辑坐标，
+                //   zoomScale = base×user，用对称 contentInset 让纸张视觉居中；
                 //   所有装饰层（背景/文字/图片/套索）统一以逻辑画布尺寸布局，
-                //   套同一总变换 scaleEffect(totalZoom) + offset(docFrame.origin + zoomOrigin)，
-                //   与画布 zoomed view 逐点对齐（zoomOrigin = -contentOffset，由 onZoom 回传）。
-                //   装饰层手势坐标天然是逻辑坐标，与 bridge.liveDrawing 同坐标系，零换算。
+                //   套同一总变换 scaleEffect(totalZoom) + offset(zoomOrigin)，
+                //   zoomOrigin = zoomed.frame.origin - contentOffset（已含居中偏移），
+                //   与画布 zoomed view 逐点对齐；装饰层手势坐标天然是逻辑坐标，零换算。
                 ZStack(alignment: .topLeading) {
                     // 背景层（画布之下）：空白页纸型背景 / 文档素材图，画在逻辑画布上。
                     // displayScale=1：横线间距即逻辑值，与导出端 drawPaper 完全一致。
@@ -509,15 +492,18 @@ struct EditorView: View {
                     .allowsHitTesting(false)
                     .frame(width: logical.width, height: logical.height)
                     .scaleEffect(zoomScale.wrappedValue, anchor: .topLeading)
-                    .offset(x: docFrame.minX + zoomOrigin.wrappedValue.x,
-                            y: docFrame.minY + zoomOrigin.wrappedValue.y)
+                    // zoomOrigin 已含 contentInset 居中偏移（= zoomed.frame.origin - contentOffset），
+                    // 无需再加 docFrame.origin，否则会双重偏移。
+                    .offset(x: zoomOrigin.wrappedValue.x,
+                            y: zoomOrigin.wrappedValue.y)
 
-                    // 画布：铺在 docFrame 上，内部 drawing 恒持逻辑坐标、zoomScale = base×user。
+                    // 画布：铺满整块可用区，内部 drawing 恒持逻辑坐标、zoomScale = base×user，
+                    // 用对称 contentInset 让纸张居中。这样长表格页也可整块捏合/落笔。
                     InkCanvasView(
                         pageID: page.id,
                         config: self.config,
                         bridge: self.bridge,
-                        displaySize: docFrame.size,
+                        displaySize: canvasGeo.size,
                         backgroundAspect: bgAspect,
                         // 纯文件 IO 闭包：只捕获局部 ink 快照，绝不捕获 self。
                         onSave: { drawing, pageID, displaySize, aspect in
@@ -525,7 +511,7 @@ struct EditorView: View {
                                      displaySize: displaySize, backgroundAspect: aspect)
                         },
                         load: { pageID in
-                            ink.load(pageID: pageID, displaySize: docFrame.size,
+                            ink.load(pageID: pageID, displaySize: canvasGeo.size,
                                      backgroundAspect: bgAspect, isBlank: isBlankPage)
                         },
                         onInkChanged: { pageID in
@@ -545,8 +531,7 @@ struct EditorView: View {
                     )
                     // 换页强制销毁重建，确保加载的是新页笔迹、旧页在 dismantle 时落盘。
                     .id("\(page.id.uuidString)|\(page.sourceFile ?? "")")
-                    .frame(width: docFrame.width, height: docFrame.height)
-                    .offset(x: docFrame.minX, y: docFrame.minY)
+                    .frame(width: canvasGeo.size.width, height: canvasGeo.size.height)
 
                     // 前景装饰容器（画布之上）：文字/图片/套索，逻辑坐标尺寸 + 同一总变换。
                     // 归一化坐标 × 逻辑画布 = 逻辑坐标，与导出端一致；手势坐标天然是逻辑坐标，零换算。
@@ -604,8 +589,11 @@ struct EditorView: View {
                     }
                     .frame(width: logical.width, height: logical.height)
                     .scaleEffect(zoomScale.wrappedValue, anchor: .topLeading)
-                    .offset(x: docFrame.minX + zoomOrigin.wrappedValue.x,
-                            y: docFrame.minY + zoomOrigin.wrappedValue.y)
+                    .offset(x: zoomOrigin.wrappedValue.x,
+                            y: zoomOrigin.wrappedValue.y)
+                    // 纯手写模式下整层穿透，绝不抢占画布的落笔/捏合手势；
+                    // 文字/图片/套索模式时启用，由各子层内部再精细控制命中。
+                    .allowsHitTesting(self.textMode || self.imageMode || self.lassoActive)
                 }
                 .frame(width: canvasGeo.size.width, height: canvasGeo.size.height)
                 .clipped()

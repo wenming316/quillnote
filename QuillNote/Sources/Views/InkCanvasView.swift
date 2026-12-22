@@ -95,6 +95,12 @@ struct InkCanvasView: UIViewRepresentable {
         canvas.minimumZoomScale = base
         canvas.maximumZoomScale = base * Self.maxZoomScale
         canvas.zoomScale = base
+        // 画布铺满整块可用区，用对称 contentInset 让逻辑纸张在视觉上居中
+        // （等效于 docFrame 的位置），这样捏合/落笔在整块画布上都可用，
+        // 长表格页也不会被裁成一条窄带。reportZoom 的 origin 已含此居中偏移。
+        let padX = max(0, (self.displaySize.width - logical.width * base) / 2)
+        let padY = max(0, (self.displaySize.height - logical.height * base) / 2)
+        canvas.contentInset = UIEdgeInsets(top: padY, left: padX, bottom: padY, right: padX)
         // 手形浏览态：.pencilOnly 让手指触摸不产生笔迹，仅用于滚动/平移/翻页；
         // Apple Pencil 仍可直接书写。书写工具态：.anyInput 手指与 Pencil 均可写。
         // v3.33：手形浏览只在经典笔模式生效（usesHandBrowse 已含 !systemToolMode）。
@@ -259,6 +265,10 @@ struct InkCanvasView: UIViewRepresentable {
         var onPageSwipe: ((Int) -> Void)?
         var onInkChanged: ((UUID) -> Void)?
         var onZoom: ((CGFloat, CGPoint) -> Void)?
+        /// reportZoom 节流缓存：仅在总缩放/原点实质变化时才回写 @State，
+        /// 避免 SwiftUI 重绘→updateUIView→reportZoom→重绘的无谓循环打断手势。
+        var lastReportedZoom: CGFloat = -1
+        var lastReportedOrigin: CGPoint = CGPoint(x: -1e6, y: -1e6)
         var lastResetToken: Int = 0
         /// 手形浏览模式：单指滑动画布不绘制，可用于翻页/平移；书写模式要求双指翻页。
         var handMode: Bool = false
@@ -276,7 +286,9 @@ struct InkCanvasView: UIViewRepresentable {
         }
 
         /// v3.40 尺寸变化的唯一反应：重排 viewport，保持用户捏合倍率 user 不变。
-        /// 只更新 contentSize / zoom 上下界 / zoomScale(=base×user) / contentOffset，
+        /// 关键：只在 base 实质变化（旋转/分屏/缩略栏开关）时才写 zoomScale；
+        /// 普通重绘（含 onZoom 回写 @State 触发的 updateUIView）绝不写 zoomScale，
+        /// 否则会不断打断 PencilKit 原生捏合手势与触摸，导致「不能缩放 / 画笔失灵」。
         /// 绝不碰 drawing、不 save、不重建撤销栈。
         func applyViewport(_ canvas: PKCanvasView, displaySize: CGSize,
                            aspect: CGFloat?) {
@@ -284,23 +296,32 @@ struct InkCanvasView: UIViewRepresentable {
             self.backgroundAspect = aspect
             let logical = InkStore.logicalCanvasSize(backgroundAspect: aspect)
             let newBase = InkCanvasView.baseZoom(logical: logical, display: displaySize)
-            // 保留用户当前捏合倍率 user = zoomScale / oldBase（首次用旧 base 兜底 1）。
             let oldBase = self.base > 0 ? self.base : newBase
-            let user = canvas.zoomScale > 0 ? (canvas.zoomScale / oldBase) : 1
+            let baseChanged = abs(newBase - oldBase) > 0.0001
             self.logicalSize = logical
             self.base = newBase
             if abs(canvas.contentSize.width - logical.width) > 0.5 ||
                abs(canvas.contentSize.height - logical.height) > 0.5 {
                 canvas.contentSize = logical
             }
-            // 逻辑原点即画布内容原点（不做 contentInset 居中，居中由父层定位 docFrame 承担），
-            // 使 reportZoom 回传的 -contentOffset 与装饰层 scaleEffect 严格同构（对齐 P1 PoC）。
-            if canvas.contentInset != .zero { canvas.contentInset = .zero }
-            canvas.minimumZoomScale = newBase
-            canvas.maximumZoomScale = newBase * InkCanvasView.maxZoomScale
-            let target = newBase * max(1, min(user, InkCanvasView.maxZoomScale))
-            if abs(canvas.zoomScale - target) > 0.0001 {
-                canvas.zoomScale = target
+            // 对称 contentInset 让纸张在铺满的画布中居中；随尺寸变化同步更新。
+            let padX = max(0, (displaySize.width - logical.width * newBase) / 2)
+            let padY = max(0, (displaySize.height - logical.height * newBase) / 2)
+            let inset = UIEdgeInsets(top: padY, left: padX, bottom: padY, right: padX)
+            if abs(canvas.contentInset.top - padY) > 0.5 ||
+               abs(canvas.contentInset.left - padX) > 0.5 {
+                canvas.contentInset = inset
+            }
+            // 仅在 base 变化或上下界未同步时才重设缩放区间/倍率，避免干扰原生手势。
+            if baseChanged || abs(canvas.minimumZoomScale - newBase) > 0.0001 {
+                // 保留用户当前捏合倍率 user = zoomScale / oldBase。
+                let user = canvas.zoomScale > 0 ? (canvas.zoomScale / oldBase) : 1
+                canvas.minimumZoomScale = newBase
+                canvas.maximumZoomScale = newBase * InkCanvasView.maxZoomScale
+                let target = newBase * max(1, min(user, InkCanvasView.maxZoomScale))
+                if abs(canvas.zoomScale - target) > 0.0001 {
+                    canvas.zoomScale = target
+                }
             }
             self.reportZoom(canvas)
         }
@@ -334,7 +355,13 @@ struct InkCanvasView: UIViewRepresentable {
             let zoomedOrigin = scrollView.subviews.first?.frame.origin ?? .zero
             let origin = CGPoint(x: zoomedOrigin.x - scrollView.contentOffset.x,
                                  y: zoomedOrigin.y - scrollView.contentOffset.y)
-            self.onZoom?(scrollView.zoomScale, origin)
+            let scale = scrollView.zoomScale
+            guard abs(scale - self.lastReportedZoom) > 0.0001 ||
+                  abs(origin.x - self.lastReportedOrigin.x) > 0.1 ||
+                  abs(origin.y - self.lastReportedOrigin.y) > 0.1 else { return }
+            self.lastReportedZoom = scale
+            self.lastReportedOrigin = origin
+            self.onZoom?(scale, origin)
         }
 
         func scrollViewDidZoom(_ scrollView: UIScrollView) {
