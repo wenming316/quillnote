@@ -477,25 +477,27 @@ struct EditorView: View {
                                   y: (canvasGeo.size.height - h) / 2,
                                   width: w, height: h)
                 }()
-                // v3.17：文档/图片页画布铺满整块可用区域（可见区最大化），
-                // 放大后可自由平移浏览到右/下边缘；docFrame 仍作为笔迹坐标锚点。
-                // 空白页保持纸型版面矩形（v3.16 行为），维持纸张比例与横线密度一致。
-                let canvasFrame: CGRect = isBlankPage
-                    ? docFrame
-                    : CGRect(origin: .zero, size: canvasGeo.size)
+                // v3.40：逻辑画布尺寸（页面点，长边 1400，比例 = 底图/纸张比例）。
+                // 画布 drawing、背景、文字、图片、套索、导出全部共用这一坐标系；
+                // 设备适配 = 总缩放 totalZoom = base×user，由画布 zoomScale 承载并回传装饰层。
+                let logical = InkStore.logicalCanvasSize(backgroundAspect: bgAspect)
+                // v3.40 统一逻辑坐标空间：
+                //   画布 view 铺在 docFrame（逻辑画布 fit 后的纸张矩形）上，
+                //   drawing 恒持逻辑坐标，zoomScale = base×user、contentOffset 由 UIScrollView 维护；
+                //   所有装饰层（背景/文字/图片/套索）统一以逻辑画布尺寸布局，
+                //   套同一总变换 scaleEffect(totalZoom) + offset(docFrame.origin + zoomOrigin)，
+                //   与画布 zoomed view 逐点对齐（zoomOrigin = -contentOffset，由 onZoom 回传）。
+                //   装饰层手势坐标天然是逻辑坐标，与 bridge.liveDrawing 同坐标系，零换算。
                 ZStack(alignment: .topLeading) {
-                    // 空白页用纸型背景；文档/图片页渲染素材图。批注层不变，走同一套稳定逻辑。
-                    // 背景层随画布一起缩放：套用与 UIKit zoomed view 完全相同的变换，
-                    // 使纸型网格/底图与笔迹在任意缩放级别都精确对齐。
+                    // 背景层（画布之下）：空白页纸型背景 / 文档素材图，画在逻辑画布上。
+                    // displayScale=1：横线间距即逻辑值，与导出端 drawPaper 完全一致。
                     Group {
                         if page.kind == .blank {
                             PaperBackground(template: nb.pageTemplate,
                                             gridSpacing: CGFloat(nb.gridSpacing),
                                             lineSpacing: CGFloat(nb.lineSpacing),
                                             musicSpacing: CGFloat(nb.lineSpacing) / 4,
-                                            // 屏幕横线按逻辑画布同一基准缩放，与导出 PDF 密度一致。
-                                            displayScale: docFrame.height /
-                                                InkStore.logicalCanvasSize(backgroundAspect: paperAspect).height)
+                                            displayScale: 1)
                         } else {
                             AssetPageBackground(page: page, store: self.documentStore,
                                                 zoomScale: zoomScale.wrappedValue)
@@ -504,34 +506,28 @@ struct EditorView: View {
                                 .id("\(page.id.uuidString)-\(page.sourceFile ?? "")")
                         }
                     }
-                    // 纯装饰背景不参与触摸命中；放大后即使图层有视觉溢出，也绝不会抢走缩略栏的点击/滑动。
                     .allowsHitTesting(false)
+                    .frame(width: logical.width, height: logical.height)
                     .scaleEffect(zoomScale.wrappedValue, anchor: .topLeading)
-                    .offset(x: zoomOrigin.wrappedValue.x, y: zoomOrigin.wrappedValue.y)
+                    .offset(x: docFrame.minX + zoomOrigin.wrappedValue.x,
+                            y: docFrame.minY + zoomOrigin.wrappedValue.y)
+
+                    // 画布：铺在 docFrame 上，内部 drawing 恒持逻辑坐标、zoomScale = base×user。
                     InkCanvasView(
                         pageID: page.id,
                         config: self.config,
                         bridge: self.bridge,
-                        displaySize: canvasFrame.size,
+                        displaySize: docFrame.size,
                         backgroundAspect: bgAspect,
                         // 纯文件 IO 闭包：只捕获局部 ink 快照，绝不捕获 self。
-                        // 该闭包会在视图销毁（返回/换页）时由 dismantleUIView 调用。
-                        // displaySize 来自 GeometryReader（可靠），用于把设备坐标笔迹
-                        // 归一化为设备无关的逻辑坐标，备份/恢复跨分辨率恒定。
                         onSave: { drawing, pageID, displaySize, aspect in
                             ink.save(drawing, pageID: pageID,
                                      displaySize: displaySize, backgroundAspect: aspect)
                         },
                         load: { pageID in
-                            // v3.36：显示用途兜最小可见线宽（尺寸无效时的兜底加载路径）。
-                            ink.loadForDisplay(pageID: pageID)
+                            ink.load(pageID: pageID, displaySize: docFrame.size,
+                                     backgroundAspect: bgAspect, isBlank: isBlankPage)
                         },
-                        // 完整还原：每次从磁盘逻辑坐标重新映射到当前设备画布，幂等不叠加。
-                        loadFitted: { pageID, displaySize, aspect in
-                            ink.load(pageID: pageID, displaySize: displaySize,
-                                     backgroundAspect: aspect, isBlank: isBlankPage)
-                        },
-                        // 缩略图失效只在编辑期（笔画变化）触发，销毁期绝不执行。
                         onInkChanged: { pageID in
                             cache.invalidate(pageID: pageID)
                         },
@@ -541,79 +537,77 @@ struct EditorView: View {
                         },
                         systemToolMode: self.systemInkMode,
                         resetZoomToken: self.resetZoomToken,
-                        // 缩放同步：只写局部 binding 快照，不捕获 self。
+                        // 缩放同步：总缩放 + 负 contentOffset（=zoomOrigin），不捕获 self。
                         onZoom: { scale, origin in
                             zoomScale.wrappedValue = scale
                             zoomOrigin.wrappedValue = origin
                         }
                     )
                     // 换页强制销毁重建，确保加载的是新页笔迹、旧页在 dismantle 时落盘。
-                    // v3.28：sourceFile 纳入 id —— 固化/撤销固化会切换底图（sourceFile 变化），
-                    // 强制画布重建并从恢复后的逻辑笔迹重新加载，避免画布停留在旧的空/旧笔迹状态。
                     .id("\(page.id.uuidString)|\(page.sourceFile ?? "")")
+                    .frame(width: docFrame.width, height: docFrame.height)
+                    .offset(x: docFrame.minX, y: docFrame.minY)
 
-                    // 套索覆盖层：套索模式下接管手势与选中编辑。
-                    if self.lassoActive {
-                        LassoOverlay(
-                            bridge: self.bridge,
-                            selection: self.$lassoSelection,
-                            clipboard: self.$lassoClipboard,
-                            close: { self.lassoActive = false },
-                            notify: { msg in self.notice = msg }
-                        )
-                        .id(page.id)
-                    }
+                    // 前景装饰容器（画布之上）：文字/图片/套索，逻辑坐标尺寸 + 同一总变换。
+                    // 归一化坐标 × 逻辑画布 = 逻辑坐标，与导出端一致；手势坐标天然是逻辑坐标，零换算。
+                    ZStack(alignment: .topLeading) {
+                        // 文字层：文字模式下叠加文字对象，可拖动/点按编辑。
+                        if self.textMode && !self.lassoActive {
+                            TextOverlayView(
+                                pageID: page.id,
+                                store: self.textStore,
+                                textMode: true,
+                                contentFrame: nil,
+                                onRequestEdit: { item in self.editingText = item }
+                            )
+                            .id(page.id)
+                        }
 
-                    // 文字层：文字模式下叠加文字对象，可拖动/点按编辑。随画布一起缩放。
-                    if self.textMode && !self.lassoActive {
-                        TextOverlayView(
+                        // 浮动图片层：图片模式下点选图片并裁剪/缩放/旋转/移动。
+                        ImageOverlayView(
                             pageID: page.id,
-                            store: self.textStore,
-                            textMode: true,
-                            // 文档页画布铺满，需要把归一化坐标锚定到 docFrame；
-                            // 空白页 ZStack 本就等于 docFrame，内部坐标已从 0 起，无需偏移。
-                            contentFrame: isBlankPage ? nil : docFrame,
-                            onRequestEdit: { item in self.editingText = item }
+                            store: imgStore,
+                            imageMode: self.imageMode && !self.lassoActive && !self.textMode,
+                            selectedID: self.$selectedImageID,
+                            onChange: { changed in
+                                imgStore.update(changed)
+                                cache.invalidate(pageID: page.id)
+                            },
+                            onDelete: { imageID in
+                                imgStore.remove(id: imageID)
+                                self.selectedImageID = nil
+                                cache.invalidate(pageID: page.id)
+                            },
+                            onRequestCrop: { item in
+                                if let img = self.imageStore.image(for: item) {
+                                    self.cropTarget = item
+                                    self.cropSourceImage = img
+                                }
+                            },
+                            contentFrame: nil
                         )
                         .id(page.id)
-                        .scaleEffect(zoomScale.wrappedValue, anchor: .topLeading)
-                        .offset(x: zoomOrigin.wrappedValue.x, y: zoomOrigin.wrappedValue.y)
-                    }
 
-                    // 浮动图片层：图片模式下点选图片并裁剪/缩放/旋转/移动。随画布一起缩放。
-                    // 非图片模式整层穿透，不挡手写；始终绘制以便能看到已插入的图片。
-                    ImageOverlayView(
-                        pageID: page.id,
-                        store: imgStore,
-                        imageMode: self.imageMode && !self.lassoActive && !self.textMode,
-                        selectedID: self.$selectedImageID,
-                        onChange: { changed in
-                            imgStore.update(changed)
-                            cache.invalidate(pageID: page.id)
-                        },
-                        onDelete: { imageID in
-                            imgStore.remove(id: imageID)
-                            self.selectedImageID = nil
-                            cache.invalidate(pageID: page.id)
-                        },
-                        onRequestCrop: { item in
-                            if let img = self.imageStore.image(for: item) {
-                                self.cropTarget = item
-                                self.cropSourceImage = img
-                            }
-                        },
-                        // 文档页画布铺满，需把图片归一化坐标锚定到 docFrame；空白页无需偏移。
-                        contentFrame: isBlankPage ? nil : docFrame
-                    )
-                    .id(page.id)
+                        // 套索覆盖层：手势坐标即逻辑坐标，与 bridge.liveDrawing 同系；
+                        // 工具条通过 viewportScale 反向缩放保持屏幕尺寸。
+                        if self.lassoActive {
+                            LassoOverlay(
+                                bridge: self.bridge,
+                                selection: self.$lassoSelection,
+                                clipboard: self.$lassoClipboard,
+                                close: { self.lassoActive = false },
+                                notify: { msg in self.notice = msg },
+                                viewportScale: zoomScale.wrappedValue
+                            )
+                            .id(page.id)
+                        }
+                    }
+                    .frame(width: logical.width, height: logical.height)
                     .scaleEffect(zoomScale.wrappedValue, anchor: .topLeading)
-                    .offset(x: zoomOrigin.wrappedValue.x, y: zoomOrigin.wrappedValue.y)
+                    .offset(x: docFrame.minX + zoomOrigin.wrappedValue.x,
+                            y: docFrame.minY + zoomOrigin.wrappedValue.y)
                 }
-                // v3.17：文档/图片页画布铺满可用区域（可见区最大化），叠加层尺寸与画布一致，
-                // 缩放/平移的每个变换原点仍严格重合（均以 canvasFrame 左上角为锚）。
-                // 空白页 canvasFrame == docFrame（纸张版面），保持 v3.16 行为。
-                // clipped 防止放大后的装饰层溢出、覆盖左侧缩略栏。
-                .frame(width: canvasFrame.width, height: canvasFrame.height)
+                .frame(width: canvasGeo.size.width, height: canvasGeo.size.height)
                 .clipped()
                 } // GeometryReader
 
@@ -941,10 +935,9 @@ struct EditorView: View {
     private func insertSticker(_ source: PKDrawing, sourceSize: CGFloat) {
         guard !source.strokes.isEmpty else { return }
         let base = self.bridge.liveDrawing
-        // 用当前设备显示尺寸定位（与 liveDrawing 同坐标系），不用逻辑画布尺寸。
-        let canvasSize: CGSize = self.bridge.currentDisplaySize.width > 4
-            ? self.bridge.currentDisplaySize
-            : CGSize(width: 800, height: 1100)
+        // v3.40：liveDrawing 为逻辑坐标，插入定位也用逻辑画布尺寸，保证同坐标系。
+        let aspect: CGFloat? = self.currentPage.flatMap { self.documentStore.lightweightAspectRatio(for: $0) }
+        let canvasSize = InkStore.logicalCanvasSize(backgroundAspect: aspect)
 
         // 用真实渲染包围盒定尺寸与中心（旧逻辑按 sourceSize=220 + 固定平移，签名会偏左且过大）。
         let box = source.bounds

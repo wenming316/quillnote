@@ -15,29 +15,38 @@ final class PickerAwareCanvas: PKCanvasView {
     }
 }
 
-/// PencilKit 画布的 SwiftUI 包装（防丢失版）。
-/// 关键：coordinator 自己持有 save 闭包（创建时快照，稳定），
-/// 并在 dismantleUIView（退出/换页销毁）时强制落盘，杜绝笔迹丢失。
+/// PencilKit 画布的 SwiftUI 包装（v3.40 坐标架构主迁移版）。
 ///
-/// v2.43：保存/加载的尺寸一律用 GeometryReader 提供的 displaySize（可靠），
-/// 绝不用 canvas.bounds.size（会被 PencilKit 的 zoom/contentSize 污染，前几版错位根因之一）。
+/// 关键不变量（与 P1 PoC 真机验证结论完全同构）：
+/// - `canvas.drawing` 恒持页面点坐标（逻辑画布，长边 1400），永不烘焙、永不 toDevice；
+/// - 设备适配与捏合全部由 `zoomScale = base × user` + `contentOffset` 承担：
+///   `base = min(displaySize / logicalCanvas)`，`contentSize = logicalCanvas`；
+/// - 尺寸变化（旋转/分屏/缩略栏开关）只调 `applyViewport` 重排 viewport，
+///   **不 save、不重建撤销栈、不动 drawing**，线宽由 PencilKit 按 zoomScale 重光栅化保证等比；
+/// - `onZoom` 回传总缩放与负 contentOffset，背景/文字/图片/套索统一在同一逻辑坐标空间同变换。
+///
+/// coordinator 自己持有 save 闭包（创建时快照，稳定），
+/// 并在 dismantleUIView（退出/换页销毁）时强制落盘，杜绝笔迹丢失。
 struct InkCanvasView: UIViewRepresentable {
     let pageID: UUID
     let config: PenConfig
     let bridge: CanvasBridge
-    /// 由 SwiftUI GeometryReader 提供的画布显示尺寸（point）。布局即有值，
-    /// 用于跨设备笔迹坐标还原的目标尺寸，避免依赖 updateUIView 时 bounds 可能为零/被污染。
+    /// 由 SwiftUI GeometryReader 提供的画布显示尺寸（point，即纸张 docFrame 尺寸）。
     let displaySize: CGSize
-    /// 底图宽高比（w/h）；文档/图片页传实际比例，空白页传 nil。
+    /// 底图宽高比（w/h）；文档/图片页传实际比例，空白页传纸张比例。
     let backgroundAspect: CGFloat?
+    /// 逻辑画布尺寸（页面点，长边 1400，比例 = backgroundAspect）。
+    var logicalSize: CGSize { InkStore.logicalCanvasSize(backgroundAspect: self.backgroundAspect) }
+    /// base = 把逻辑画布等比 fit 进显示尺寸所需的缩放（device 适配倍率）。
+    static func baseZoom(logical: CGSize, display: CGSize) -> CGFloat {
+        guard logical.width > 4, logical.height > 4, display.width > 4, display.height > 4 else { return 1 }
+        return min(display.width / logical.width, display.height / logical.height)
+    }
     /// 笔迹变化时回调（保存），由父视图传入；coordinator 持有稳定快照。
-    /// displaySize 来自 GeometryReader；backgroundAspect 决定逻辑坐标归一化。
+    /// v3.40：传入的 drawing 已是逻辑坐标，InkStore.save 直接写盘、不再做归一化。
     let onSave: (PKDrawing, UUID, CGSize, CGFloat?) -> Void
-    /// 加载当前页笔迹（磁盘原始，供兼容兜底）。
+    /// 加载当前页笔迹：直接返回逻辑坐标（含 schema<2 旧数据一次性迁移）。
     let load: (UUID) -> PKDrawing
-    /// 完整加载：把逻辑坐标笔迹还原到当前设备画布（含旧数据一次性迁移）。
-    /// 每次都从磁盘原始逻辑坐标重新变换，可重复调用而不叠加。
-    let loadFitted: (UUID, CGSize, CGFloat?) -> PKDrawing
     /// 仅编辑期（笔画发生变化）回调：用于让缩略图缓存失效。
     /// 关键约束：销毁期（dismantleUIView）绝不调用它，避免在 SwiftUI 销毁视图图时
     /// 写 @Published 触发 AttributeGraph 独占访问冲突而闪退。
@@ -70,25 +79,22 @@ struct InkCanvasView: UIViewRepresentable {
     func makeUIView(context: Context) -> PKCanvasView {
         let canvas = PickerAwareCanvas()
         let coord = context.coordinator
-        // 把可靠的尺寸快照交给 coordinator：此后所有 save 都用这一组值，
-        // 与加载时的还原尺寸严格配对，保证 toLogical/toDevice 互逆。
+        let logical = self.logicalSize
+        let base = Self.baseZoom(logical: logical, display: self.displaySize)
+        // 尺寸/逻辑基准快照交给 coordinator，供 applyViewport 与 onZoom 使用。
         coord.displaySize = self.displaySize
         coord.backgroundAspect = self.backgroundAspect
-        coord.loadFitted = self.loadFitted
+        coord.logicalSize = logical
+        coord.base = base
         self.bridge.currentDisplaySize = self.displaySize
 
-        // 从磁盘加载本页笔迹，还原到当前设备画布坐标系。
-        // displaySize 在视图构建时已有效（GeometryReader）；若无效则退回磁盘原始值，
-        // 由 updateUIView 在拿到有效尺寸后兜底还原。
-        let initial: PKDrawing
-        if self.displaySize.width > 4, self.displaySize.height > 4 {
-            initial = self.loadFitted(self.pageID, self.displaySize, self.backgroundAspect)
-            coord.didApplyDisplay = true
-        } else {
-            initial = self.load(self.pageID)
-            coord.didApplyDisplay = false
-        }
-        canvas.drawing = initial
+        // v3.40：直接加载页面点坐标，绝不 toDevice 烘焙。
+        canvas.drawing = self.load(self.pageID)
+        // 逻辑画布作为 contentSize，设备适配 + 捏合全在 zoomScale 上承载。
+        canvas.contentSize = logical
+        canvas.minimumZoomScale = base
+        canvas.maximumZoomScale = base * Self.maxZoomScale
+        canvas.zoomScale = base
         // 手形浏览态：.pencilOnly 让手指触摸不产生笔迹，仅用于滚动/平移/翻页；
         // Apple Pencil 仍可直接书写。书写工具态：.anyInput 手指与 Pencil 均可写。
         // v3.33：手形浏览只在经典笔模式生效（usesHandBrowse 已含 !systemToolMode）。
@@ -116,8 +122,10 @@ struct InkCanvasView: UIViewRepresentable {
         // 缩放只改变显示，PKDrawing 存的坐标与落盘尺寸均不变，
         // 因此不影响导出对齐与笔迹落盘。
         canvas.isScrollEnabled = self.zoomEnabled
-        canvas.minimumZoomScale = 1.0
-        canvas.maximumZoomScale = self.zoomEnabled ? Self.maxZoomScale : 1.0
+        if !self.zoomEnabled {
+            canvas.minimumZoomScale = base
+            canvas.maximumZoomScale = base
+        }
         coord.lastResetToken = self.resetZoomToken
         coord.lastConfig = self.config
         // 注入落盘回调：供套索/插入等程序化改动复用同一保存路径（携带可靠尺寸+比例）。
@@ -143,58 +151,13 @@ struct InkCanvasView: UIViewRepresentable {
 
     func updateUIView(_ canvas: PKCanvasView, context: Context) {
         let coord = context.coordinator
-        // 兜底还原：makeUIView 时 displaySize 无效（为零）时，布局完成后这里拿到有效尺寸，
-        // 从磁盘原始逻辑坐标重新还原一次（loadFitted 幂等，不叠加）。
-        if !coord.didApplyDisplay,
-           self.displaySize.width > 4, self.displaySize.height > 4 {
-            coord.displaySize = self.displaySize
-            coord.backgroundAspect = self.backgroundAspect
-            let device = self.loadFitted(self.pageID, self.displaySize, self.backgroundAspect)
-            coord.didApplyDisplay = true
-            if device.dataRepresentation() != canvas.drawing.dataRepresentation() {
-                canvas.drawing = device
-                // v3.30：程序化赋值后必须同步桥的基线与落盘，
-                // 否则桥内基线仍停留在旧状态，后续用户落笔会把过期基线压入撤销栈，
-                // 造成「撤销后旧笔迹成批复活」（与 v3.30 修复的根因同源）。
-                // v3.31：attach 内部直接取画布回读值作为基线，无需外部传入 drawing。
-                self.bridge.attach(canvas, pageID: self.pageID)
-            }
-        }
-        // v3.18：画布可用尺寸/底图比例实质变化（缩略栏开关、旋转、分屏、窗口尺寸变化）时，
-        // 必须把画布上的「设备坐标笔迹」按新尺寸重新还原。否则：
-        //  1) 旧尺寸下映射的笔迹直接留在新画布上 → 相对底图错位、右侧被裁；
-        //  2) 此时继续书写并用新尺寸保存，会把旧坐标笔迹归一化成错误的逻辑坐标，
-        //     污染磁盘数据，使「有缩略栏 / 隐去缩略栏 / 导出 PDF」三者版面互不一致。
-        // 正确做法：先用「旧尺寸」把画布上的最新笔迹落盘（逻辑坐标权威且尺寸无关），
-        // 再用「新尺寸」从逻辑坐标重新还原到设备坐标，并重建该页撤销基线。
-        let sizeChanged = coord.displaySize.width > 4 &&
-            (abs(coord.displaySize.width - self.displaySize.width) > 1 ||
-             abs(coord.displaySize.height - self.displaySize.height) > 1)
-        let aspectChanged = coord.backgroundAspect.map { old in
-            guard let new = self.backgroundAspect else { return true }
-            return abs(old - new) > 0.0005
-        } ?? (self.backgroundAspect != nil)
-        if (sizeChanged || aspectChanged) && self.displaySize.width > 4, self.displaySize.height > 4 {
-            // 关键：保存必须在更新快照之前，用旧尺寸归一化当前设备坐标笔迹。
-            coord.save(canvas.drawing)
-            coord.displaySize = self.displaySize
-            coord.backgroundAspect = self.backgroundAspect
-            let remapped = self.loadFitted(self.pageID, self.displaySize, self.backgroundAspect)
-            coord.didApplyDisplay = true
-            if remapped.dataRepresentation() != canvas.drawing.dataRepresentation() {
-                canvas.drawing = remapped
-                // 撤销历史里的快照都是旧设备坐标：尺寸变化后它们已失效，
-                // 若撤销会把旧坐标笔迹写回新画布并再次污染逻辑坐标，故清空后重建基线。
-                self.bridge.forgetPage(self.pageID)
-                // v3.32：attach 内部直接取画布回读值作为基线（不可变字节），
-                // 保证随后的 delegate 回声不会污染历史。
-                self.bridge.attach(canvas, pageID: self.pageID)
-            }
-        }
-        // 更新 coordinator 快照（尺寸/比例变化时用最新值保存，保证配对）。
-        if coord.displaySize.width > 4 { coord.displaySize = self.displaySize }
-        coord.backgroundAspect = self.backgroundAspect
-        coord.loadFitted = self.loadFitted
+        // v3.40 核心：尺寸/比例变化（缩略栏开关、旋转、分屏、窗口尺寸变化）只重排 viewport。
+        // drawing 恒为页面点坐标，不随尺寸改变，因此：
+        //  - 不 save（磁盘永不被尺寸变化改写，幂等）；
+        //  - 不 remap / 不写 canvas.drawing（PencilKit 按 zoomScale 自动重光栅化）；
+        //  - 不 forgetPage / 不 attach（撤销栈里也是页面点坐标，永远有效）。
+        coord.applyViewport(canvas, displaySize: self.displaySize,
+                            aspect: self.backgroundAspect)
         if self.displaySize.width > 4 { self.bridge.currentDisplaySize = self.displaySize }
 
         // 模式切换：经典 ↔ 系统画笔。
@@ -231,10 +194,10 @@ struct InkCanvasView: UIViewRepresentable {
         if canvas.isUserInteractionEnabled == self.lassoActive {
             canvas.isUserInteractionEnabled = !self.lassoActive
         }
-        // 复位缩放：令牌变化时把画布缩放动画回 1x。
+        // 复位缩放：令牌变化时把画布缩放动画回 base（整页 fit 态 = user 1.0）。
         if coord.lastResetToken != self.resetZoomToken {
             coord.lastResetToken = self.resetZoomToken
-            canvas.setZoomScale(1.0, animated: true)
+            canvas.setZoomScale(coord.base, animated: true)
         }
         coord.onPageSwipe = self.onPageSwipe
         coord.onInkChanged = self.onInkChanged
@@ -282,14 +245,13 @@ struct InkCanvasView: UIViewRepresentable {
 
         let pageID: UUID
         let bridge: CanvasBridge
-        /// 注入的磁盘保存：把「当前设备坐标笔迹 + 可靠尺寸 + 底图比例」交给 InkStore 归一化。
+        /// 注入的磁盘保存：把「逻辑坐标笔迹 + 尺寸 + 底图比例」交给 InkStore 直接写盘。
         let saveToStore: (PKDrawing, UUID, CGSize, CGFloat?) -> Void
-        /// 与加载还原严格配对的尺寸/比例快照。
+        /// 尺寸/比例/逻辑画布/base 快照，供 applyViewport 与 onZoom 使用。
         var displaySize: CGSize = .zero
         var backgroundAspect: CGFloat? = nil
-        var loadFitted: ((UUID, CGSize, CGFloat?) -> PKDrawing)?
-        /// 是否已在有效尺寸下还原过笔迹，避免重复还原。
-        var didApplyDisplay = false
+        var logicalSize: CGSize = InkStore.logicalCanvasSize(backgroundAspect: nil)
+        var base: CGFloat = 1
         var lastConfig: PenConfig?
         var onPageSwipe: ((Int) -> Void)?
         var onInkChanged: ((UUID) -> Void)?
@@ -305,9 +267,39 @@ struct InkCanvasView: UIViewRepresentable {
             self.saveToStore = saveToStore
         }
 
-        /// 统一保存入口：所有路径（编辑期/程序化/销毁）都用可靠尺寸+比例归一化。
+        /// 统一保存入口：所有路径（编辑期/程序化/销毁）都直接写逻辑坐标。
         func save(_ drawing: PKDrawing) {
             self.saveToStore(drawing, self.pageID, self.displaySize, self.backgroundAspect)
+        }
+
+        /// v3.40 尺寸变化的唯一反应：重排 viewport，保持用户捏合倍率 user 不变。
+        /// 只更新 contentSize / zoom 上下界 / zoomScale(=base×user) / contentOffset，
+        /// 绝不碰 drawing、不 save、不重建撤销栈。
+        func applyViewport(_ canvas: PKCanvasView, displaySize: CGSize,
+                           aspect: CGFloat?) {
+            self.displaySize = displaySize
+            self.backgroundAspect = aspect
+            let logical = InkStore.logicalCanvasSize(backgroundAspect: aspect)
+            let newBase = InkCanvasView.baseZoom(logical: logical, display: displaySize)
+            // 保留用户当前捏合倍率 user = zoomScale / oldBase（首次用旧 base 兜底 1）。
+            let oldBase = self.base > 0 ? self.base : newBase
+            let user = canvas.zoomScale > 0 ? (canvas.zoomScale / oldBase) : 1
+            self.logicalSize = logical
+            self.base = newBase
+            if abs(canvas.contentSize.width - logical.width) > 0.5 ||
+               abs(canvas.contentSize.height - logical.height) > 0.5 {
+                canvas.contentSize = logical
+            }
+            // 逻辑原点即画布内容原点（不做 contentInset 居中，居中由父层定位 docFrame 承担），
+            // 使 reportZoom 回传的 -contentOffset 与装饰层 scaleEffect 严格同构（对齐 P1 PoC）。
+            if canvas.contentInset != .zero { canvas.contentInset = .zero }
+            canvas.minimumZoomScale = newBase
+            canvas.maximumZoomScale = newBase * InkCanvasView.maxZoomScale
+            let target = newBase * max(1, min(user, InkCanvasView.maxZoomScale))
+            if abs(canvas.zoomScale - target) > 0.0001 {
+                canvas.zoomScale = target
+            }
+            self.reportZoom(canvas)
         }
 
         /// 每次笔画变化：立即保存（防丢失）+ 记入撤销栈。
@@ -369,7 +361,8 @@ struct InkCanvasView: UIViewRepresentable {
         @objc func handleTwoFingerPan(_ pan: UIPanGestureRecognizer) {
             guard pan.state == .ended, let view = pan.view else { return }
             let canvas = view as? PKCanvasView
-            if let canvas, canvas.zoomScale > 1.01 { return }
+            // v3.40：基准缩放为 base（user=1 对应 zoomScale=base），仅 user>1.01 时让位给平移。
+            if let canvas, canvas.zoomScale > self.base * 1.01 { return }
             let d = pan.translation(in: view)
             guard abs(d.x) > 70, abs(d.x) > abs(d.y) * 1.5 else { return }
             self.onPageSwipe?(d.x < 0 ? 1 : -1)

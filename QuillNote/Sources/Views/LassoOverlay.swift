@@ -12,6 +12,9 @@ struct LassoOverlay: View {
     let close: () -> Void
     /// 操作反馈提示。
     let notify: (String) -> Void
+    /// 逻辑坐标空间的总缩放（base×user）。套索层置于逻辑坐标容器内随画布缩放，
+    /// 工具条需反向缩放以保持屏幕尺寸恒定（默认 1 供独立预览）。
+    var viewportScale: CGFloat = 1
 
     @State private var lassoPoints: [CGPoint] = []
     @State private var isDrawingLasso = false
@@ -178,6 +181,8 @@ struct LassoOverlay: View {
         .overlay(alignment: .bottom) {
             lassoToolbar
                 .padding(.bottom, 8)
+                // 反向抵消逻辑坐标容器的总缩放，保持工具条为屏幕尺寸。
+                .scaleEffect(1 / max(self.viewportScale, 0.01), anchor: .bottom)
         }
     }
 

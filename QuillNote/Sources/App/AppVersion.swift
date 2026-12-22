@@ -9,7 +9,7 @@ enum AppVersion {
     /// 主版本。
     static let major = 3
     /// 次版本（百分位，00–99）。
-    static let minor = 36
+    static let minor = 40
 
     /// 完整版本号，如 "1.00"。
     static let number: String = String(format: "%d.%02d", major, minor)
@@ -28,6 +28,11 @@ struct AppRelease: Identifiable {
 /// 每条只列该版本新增的主要功能与关键变化。
 enum ReleaseHistory {
     static let items: [AppRelease] = [
+        AppRelease(version: "3.40", highlights: [
+            "坐标架构主迁移（OwlLuna 式）：磁盘、画布、撤销栈、导出全程统一页面点坐标，永不因设备尺寸变化被改写",
+            "设备适配与捏合全部由 zoomScale=base×user 承载，PencilKit 重光栅化保证线宽与底图等比，跨设备细笔不再消失、也不再越用越淡",
+            "尺寸变化（旋转/分屏/缩略栏开关）只重排视口，不再保存或重建撤销栈，数据零回写、完全幂等"
+        ]),
         AppRelease(version: "3.36", highlights: [
             "回退跨设备线宽缩放：笔迹粗细恢复到此前稳定的显示效果，不再随设备反复变淡",
             "修复细笔迹越用越看不见：保存与加载对称兜底最小可见线宽，不再逐次衰减",
