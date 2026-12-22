@@ -492,10 +492,9 @@ struct EditorView: View {
                     .allowsHitTesting(false)
                     .frame(width: logical.width, height: logical.height)
                     .scaleEffect(zoomScale.wrappedValue, anchor: .topLeading)
-                    // zoomOrigin 已含 contentInset 居中偏移（= zoomed.frame.origin - contentOffset），
-                    // 无需再加 docFrame.origin，否则会双重偏移。
-                    .offset(x: zoomOrigin.wrappedValue.x,
-                            y: zoomOrigin.wrappedValue.y)
+                    // zoomOrigin = contentOffset（由 onZoom 回传），装饰层取负偏移与画布同构（P1 PoC）。
+                    .offset(x: -zoomOrigin.wrappedValue.x,
+                            y: -zoomOrigin.wrappedValue.y)
 
                     // 画布：铺满整块可用区，内部 drawing 恒持逻辑坐标、zoomScale = base×user，
                     // 用对称 contentInset 让纸张居中。这样长表格页也可整块捏合/落笔。
@@ -589,8 +588,8 @@ struct EditorView: View {
                     }
                     .frame(width: logical.width, height: logical.height)
                     .scaleEffect(zoomScale.wrappedValue, anchor: .topLeading)
-                    .offset(x: zoomOrigin.wrappedValue.x,
-                            y: zoomOrigin.wrappedValue.y)
+                    .offset(x: -zoomOrigin.wrappedValue.x,
+                            y: -zoomOrigin.wrappedValue.y)
                     // 纯手写模式下整层穿透，绝不抢占画布的落笔/捏合手势；
                     // 文字/图片/套索模式时启用，由各子层内部再精细控制命中。
                     .allowsHitTesting(self.textMode || self.imageMode || self.lassoActive)

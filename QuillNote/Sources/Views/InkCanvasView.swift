@@ -95,12 +95,10 @@ struct InkCanvasView: UIViewRepresentable {
         canvas.minimumZoomScale = base
         canvas.maximumZoomScale = base * Self.maxZoomScale
         canvas.zoomScale = base
-        // 画布铺满整块可用区，用对称 contentInset 让逻辑纸张在视觉上居中
-        // （等效于 docFrame 的位置），这样捏合/落笔在整块画布上都可用，
-        // 长表格页也不会被裁成一条窄带。reportZoom 的 origin 已含此居中偏移。
-        let padX = max(0, (self.displaySize.width - logical.width * base) / 2)
-        let padY = max(0, (self.displaySize.height - logical.height * base) / 2)
-        canvas.contentInset = UIEdgeInsets(top: padY, left: padX, bottom: padY, right: padX)
+        // 关键（对齐 P1 PoC 真机验证通过的配置）：绝不设 contentInset。
+        // PKCanvasView 在 zoomScale=base(<1) 且 contentInset≠0 时，UIScrollView 的
+        // adjustedContentInset 会干扰捏合手势与缩放区间，导致「不能缩放 / 画笔失灵」。
+        canvas.contentInset = .zero
         // 手形浏览态：.pencilOnly 让手指触摸不产生笔迹，仅用于滚动/平移/翻页；
         // Apple Pencil 仍可直接书写。书写工具态：.anyInput 手指与 Pencil 均可写。
         // v3.33：手形浏览只在经典笔模式生效（usesHandBrowse 已含 !systemToolMode）。
@@ -141,11 +139,9 @@ struct InkCanvasView: UIViewRepresentable {
         // 不用外部构造的 drawing —— PencilKit 会内部归一化，只有回读值才与画布一致。
         self.bridge.attach(canvas, pageID: self.pageID)
         canvas.isUserInteractionEnabled = !self.lassoActive
-        // 双指滑动翻页：通过 delegate 的 shouldBegin 判定触点数，单指完全留给手写。
-        let pan = UIPanGestureRecognizer(target: coord,
-                                         action: #selector(Coordinator.handleTwoFingerPan(_:)))
-        pan.delegate = coord
-        canvas.addGestureRecognizer(pan)
+        // v3.40：不挂自定义 UIPanGestureRecognizer。与 PKCanvasView 的原生 pinch/pan
+        // 并存会抢占双指手势，导致捏合缩放失效（P1 PoC 无此手势，缩放正常）。
+        // 翻页改由缩略栏完成。
         coord.onPageSwipe = self.onPageSwipe
         coord.onInkChanged = self.onInkChanged
         coord.onZoom = self.onZoom
@@ -304,17 +300,10 @@ struct InkCanvasView: UIViewRepresentable {
                abs(canvas.contentSize.height - logical.height) > 0.5 {
                 canvas.contentSize = logical
             }
-            // 对称 contentInset 让纸张在铺满的画布中居中；随尺寸变化同步更新。
-            let padX = max(0, (displaySize.width - logical.width * newBase) / 2)
-            let padY = max(0, (displaySize.height - logical.height * newBase) / 2)
-            let inset = UIEdgeInsets(top: padY, left: padX, bottom: padY, right: padX)
-            if abs(canvas.contentInset.top - padY) > 0.5 ||
-               abs(canvas.contentInset.left - padX) > 0.5 {
-                canvas.contentInset = inset
-            }
-            // 仅在 base 变化或上下界未同步时才重设缩放区间/倍率，避免干扰原生手势。
-            if baseChanged || abs(canvas.minimumZoomScale - newBase) > 0.0001 {
-                // 保留用户当前捏合倍率 user = zoomScale / oldBase。
+            // 绝不设 contentInset（对齐 P1 PoC）：zoomScale<1 时非 0 inset 会破坏捏合。
+            if canvas.contentInset != .zero { canvas.contentInset = .zero }
+            // 仅在 base 实质变化时才重设缩放区间/倍率，保留用户捏合倍率 user。
+            if baseChanged {
                 let user = canvas.zoomScale > 0 ? (canvas.zoomScale / oldBase) : 1
                 canvas.minimumZoomScale = newBase
                 canvas.maximumZoomScale = newBase * InkCanvasView.maxZoomScale
@@ -345,23 +334,18 @@ struct InkCanvasView: UIViewRepresentable {
             scrollView.subviews.first
         }
 
-        /// 缩放或平移时，把内部 zoom 视图相对画布可视区域的实时几何回传，
-        /// 供 SwiftUI 背景层套用完全相同的变换，确保纸型/底图/文字与笔迹对齐。
+        /// 缩放或平移时，直接回传总缩放与 contentOffset（与 P1 PoC 完全同构）：
+        /// 装饰层以逻辑画布尺寸布局，套 scaleEffect(zoomScale) + offset(-contentOffset)
+        /// 即与画布 zoomed view 逐点对齐。加节流避免 @State 回写循环。
         func reportZoom(_ scrollView: UIScrollView) {
-            // zoomed.frame 是 zoom 视图在 scrollView 内容坐标系中的 frame（已含变换）。
-            // 相对可视区域左上角：origin = zoomed.frame.origin - contentOffset。
-            // makeUIView 阶段 subviews 可能尚未就绪，此时退回 (0,0) - contentOffset，
-            // 确保初始 base 缩放仍被回传（v3.40 首帧装饰层对齐依赖此值）。
-            let zoomedOrigin = scrollView.subviews.first?.frame.origin ?? .zero
-            let origin = CGPoint(x: zoomedOrigin.x - scrollView.contentOffset.x,
-                                 y: zoomedOrigin.y - scrollView.contentOffset.y)
             let scale = scrollView.zoomScale
+            let offset = scrollView.contentOffset
             guard abs(scale - self.lastReportedZoom) > 0.0001 ||
-                  abs(origin.x - self.lastReportedOrigin.x) > 0.1 ||
-                  abs(origin.y - self.lastReportedOrigin.y) > 0.1 else { return }
+                  abs(offset.x - self.lastReportedOrigin.x) > 0.1 ||
+                  abs(offset.y - self.lastReportedOrigin.y) > 0.1 else { return }
             self.lastReportedZoom = scale
-            self.lastReportedOrigin = origin
-            self.onZoom?(scale, origin)
+            self.lastReportedOrigin = offset
+            self.onZoom?(scale, offset)
         }
 
         func scrollViewDidZoom(_ scrollView: UIScrollView) {
