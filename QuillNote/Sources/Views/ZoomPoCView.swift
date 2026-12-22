@@ -1,6 +1,7 @@
 import SwiftUI
 import PencilKit
 import UIKit
+import Foundation
 
 /// ============================================================================
 /// P1 PoC —— 画布坐标架构迁移可行性验证（独立工作树 p1-zoom-poc，不发版）
@@ -137,10 +138,10 @@ private struct PoCCanvas: UIViewRepresentable {
             if let canvas = scrollView as? PKCanvasView { self.report(canvas) }
         }
 
-        /// 笔画变化：只统计点数供取证；PoC 不落盘、不烘焙、不做几何归一。
+        /// 笔画变化：只统计笔划数供取证；PoC 不落盘、不烘焙、不做几何归一。
+        /// 用 strokes.count（连续点 Path.count 需较新 SDK，PoC 不依赖它以免编译风险）。
         func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
-            let pts = canvasView.drawing.strokes.reduce(0) { $0 + $1.path.count }
-            self.pointCount.wrappedValue = pts
+            self.pointCount.wrappedValue = canvasView.drawing.strokes.count
             self.report(canvasView)
         }
     }
