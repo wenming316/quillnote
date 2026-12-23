@@ -1,5 +1,6 @@
 import Foundation
 import PencilKit
+import Combine
 
 /// 存储根目录：Documents/RendererLibrary/
 enum RendererStore {

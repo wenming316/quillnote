@@ -35,7 +35,7 @@
 		B200000B00000000000000B /* RendererLibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RendererLibraryView.swift; sourceTree = "<group>"; };
 		B200000E00000000000000E /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		B200001000000000000010 /* QuillNoteRenderer.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = QuillNoteRenderer.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		B400000900000000000009 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B400001000000000000010 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -128,7 +128,7 @@
 		B4000004000000000000004 /* Config */ = {
 			isa = PBXGroup;
 			children = (
-				B400000900000000000009 /* Info.plist */,
+				B400001000000000000010 /* Info.plist */,
 			);
 			path = Config;
 			sourceTree = "<group>";
