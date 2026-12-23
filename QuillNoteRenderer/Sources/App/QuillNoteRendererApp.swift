@@ -2,12 +2,14 @@ import SwiftUI
 
 @main
 struct QuillNoteRendererApp: App {
-    @StateObject private var library = RendererLibrary()
+    @StateObject private var library = LibraryStore()
+    @StateObject private var templates = TemplateStore()
 
     var body: some Scene {
         WindowGroup {
-            RendererLibraryView()
+            LibraryView()
                 .environmentObject(library)
+                .environmentObject(templates)
         }
     }
 }

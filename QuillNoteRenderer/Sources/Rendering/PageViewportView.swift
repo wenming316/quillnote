@@ -1,78 +1,94 @@
 import UIKit
 import PencilKit
 
-/// 自绘视口渲染层（P3 新架构核心）。
+/// 系统画笔模式专用画布：等画布真正加入 window 后再申请第一响应者，
+/// 否则 makeUIView 阶段 becomeFirstResponder 会失败，系统工具条（PKToolPicker）不显示。
+final class PickerAwareCanvas: PKCanvasView {
+    var wantsFirstResponderOnWindow = false
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil, wantsFirstResponderOnWindow {
+            becomeFirstResponder()
+        }
+    }
+}
+
+/// 自绘视口渲染层（P3 新架构核心，作用于页面点坐标）。
 ///
-/// 与旧方案的根本区别：
-/// 1. **数据层零烘焙**：`canvas.drawing` 永远是页面点坐标（逻辑画布长边 1400），
-///    落盘原样写、打开原样读。没有任何 toDevice / toLogical 改写，天然幂等。
-/// 2. **渲染层整体等比缩放**：`contentView`（纸张 + PKCanvasView）是固定逻辑尺寸的页面，
-///    整个页面视图通过一个 CGAffineTransform 等比缩放到屏幕；坐标与线宽（PKStrokePoint.size）
-///    被同一个矩阵同时缩放 → 「相对粗细 = 线宽 ÷ 图形尺寸」是缩放不变量，跨设备视觉一致。
-/// 3. **不依赖 UIScrollView zoom**：PKCanvasView 的 scroll/zoom 全部禁用、zoomScale 恒为 1；
-///    双指捏合与平移由加在视口上的自定义手势驱动 `contentView.transform` / `center`，
-///    因此不存在 zoomScale<1 时可用区缩成纸张矩形、四周死区的问题。
+/// 1. 数据层零烘焙：`canvas.drawing` 永远是页面点坐标（逻辑画布长边 1400），
+///    落盘原样、打开原样，没有 toDevice / toLogical。
+/// 2. 渲染层整体等比缩放：`contentView`（背景 + PKCanvasView）bounds 固定为页面逻辑尺寸，
+///    整体施加 CGAffineTransform(scaleX: zoom, y: zoom)；坐标与线宽同乘一个矩阵，
+///    「相对粗细 = 线宽 ÷ 图形尺寸」是缩放不变量，跨设备视觉一致。
+/// 3. 不依赖 UIScrollView zoom：PKCanvasView 滚动/缩放全部禁用、zoomScale 恒 1；
+///    双指捏合、双指平移、手形单指平移由视口层自定义手势驱动 transform / center。
+/// 4. 撤销 / 重做接入已验证的 CanvasBridge（不可变字节历史、逐笔重建、三态回声判定）。
 final class PageViewportView: UIView {
 
     // MARK: - 常量
 
     /// 最大放大倍率（相对整页 fit 的倍率）
-    private static let maxZoomMultiple: CGFloat = 24
-    private static let maxUndoEntries = 200
+    private static let maxZoomMultiple: CGFloat = 32
+    /// 系统画笔工具条（全 App 单例）
+    static let systemPicker: PKToolPicker = PKToolPicker()
 
-    // MARK: - 视图
+    // MARK: - 基本属性
 
-    /// 页面承载视图：bounds = 逻辑画布尺寸，整体施加 transform
-    private let contentView: UIView = {
+    let pageID: UUID
+    let logicalSize: CGSize
+
+    /// 页面承载视图：bounds = 页面逻辑尺寸，整体施加 transform
+    let contentView: UIView = {
         let v = UIView()
         v.isOpaque = true
         v.backgroundColor = .white
         return v
     }()
 
-    private let paperView = PaperBackdropView(frame: .zero)
+    let backgroundView = PageBackgroundView(frame: .zero)
 
     /// 笔迹画布：frame == 页面逻辑尺寸、zoomScale 恒 1、滚动禁用
-    let canvas = PKCanvasView()
+    let canvas = PickerAwareCanvas()
 
-    // MARK: - 几何状态
-
-    let logicalSize: CGSize
-
-    /// 绝对缩放：1 页面点 → zoom 屏幕点
-    private(set) var zoom: CGFloat = 1
-    /// 整页 fit 的缩放基准
-    private(set) var fitScale: CGFloat = 1
-    /// 内容视图中心（self 坐标系）
-    private var contentCenter: CGPoint = .zero
-    private var didInitialFit = false
-    private var lastLayoutSize: CGSize = .zero
+    /// 撤销/重做桥（由 EditorView 的 StateObject 持有）
+    weak var bridge: CanvasBridge?
 
     // MARK: - 回调
 
-    var onDrawingChanged: ((PKDrawing) -> Void)?
-    var onHistoryChanged: ((Bool, Bool) -> Void)?
-    /// 相对整页 fit 的缩放百分比（100 = 整页刚好完整可见）
-    var onZoomChanged: ((Int) -> Void)?
+    var onPersist: ((PKDrawing) -> Void)?
+    var onInkChanged: ((UUID) -> Void)?
+    /// 视口几何变化：页面点→屏幕的绝对缩放 scale 与页面左上角在视口坐标系的 origin。
+    var onZoom: ((CGFloat, CGPoint) -> Void)?
+    /// 相对整页 fit 的缩放档位（1...6），用于文档底图清晰度提升。
+    var onZoomLevel: ((Int) -> Void)?
+    var onPageSwipe: ((Int) -> Void)?
 
-    // MARK: - 撤销/重做（页面点坐标字节快照）
+    // MARK: - 几何状态
 
-    private var undoStack: [Data] = []
-    private var redoStack: [Data] = []
-    /// 最近一次「稳定」状态（笔画结束 / 程序化改动）。
-    private var committedData: Data = PKDrawing().dataRepresentation()
-    private var commitWork: DispatchWorkItem?
-    private var programmaticTarget: Data?
-    private var programmaticPrevious: Data?
+    private(set) var zoom: CGFloat = 1
+    private(set) var fitScale: CGFloat = 1
+    private var contentCenter: CGPoint = .zero
+    private var didInitialFit = false
+    private var lastLayoutSize: CGSize = .zero
+    private var lastReportedLevel = 0
+
+    // MARK: - 交互状态
+
+    private var systemModeActive = false
+    private var handMode = false
+    private var currentPen = PenConfig()
 
     // MARK: - 手势
 
     private var pinchRecognizer: UIPinchGestureRecognizer!
     private var panRecognizer: UIPanGestureRecognizer!
+    private var handPanRecognizer: UIPanGestureRecognizer!
+    private var panTotal: CGPoint = .zero
 
     // MARK: - 初始化
 
-    init(logicalSize: CGSize) {
+    init(pageID: UUID, logicalSize: CGSize) {
+        self.pageID = pageID
         self.logicalSize = logicalSize
         super.init(frame: .zero)
         setup()
@@ -80,10 +96,6 @@ final class PageViewportView: UIView {
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
-    }
-
-    deinit {
-        commitWork?.cancel()
     }
 
     private func setup() {
@@ -95,10 +107,9 @@ final class PageViewportView: UIView {
         contentView.center = CGPoint(x: logicalSize.width / 2, y: logicalSize.height / 2)
         addSubview(contentView)
 
-        paperView.frame = contentView.bounds
-        paperView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        paperView.style = .ruled
-        contentView.addSubview(paperView)
+        backgroundView.frame = contentView.bounds
+        backgroundView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        contentView.addSubview(backgroundView)
 
         canvas.frame = contentView.bounds
         canvas.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -128,78 +139,60 @@ final class PageViewportView: UIView {
         panRecognizer.maximumNumberOfTouches = 2
         panRecognizer.delegate = self
         addGestureRecognizer(panRecognizer)
+
+        handPanRecognizer = UIPanGestureRecognizer(target: self, action: #selector(handleHandPan(_:)))
+        handPanRecognizer.minimumNumberOfTouches = 1
+        handPanRecognizer.maximumNumberOfTouches = 1
+        handPanRecognizer.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+        handPanRecognizer.delegate = self
+        handPanRecognizer.isEnabled = false
+        addGestureRecognizer(handPanRecognizer)
     }
 
     // MARK: - 对外接口
 
-    /// 设置纸张样式。
-    var paperStyle: PaperKind = .ruled {
-        didSet { paperView.style = paperStyle }
-    }
-
-    /// 载入一页笔迹（页面点坐标，原样使用）。
-    func load(drawing: PKDrawing) {
-        commitWork?.cancel()
-        commitWork = nil
-        undoStack.removeAll()
-        redoStack.removeAll()
-        programmaticTarget = nil
-        programmaticPrevious = nil
+    /// 载入初始页面点笔迹（不触发 delegate 回调）。
+    func setDrawing(_ drawing: PKDrawing) {
+        let saved = canvas.delegate
+        canvas.delegate = nil
         canvas.drawing = drawing
-        committedData = canvas.drawing.dataRepresentation()
-        publishHistory()
+        canvas.delegate = saved
     }
 
-    /// 应用画笔配置。
-    func apply(pen: RendererPen) {
-        canvas.drawingPolicy = (pen.kind == .hand) ? .pencilOnly : .anyInput
-        canvas.tool = pen.makeTool()
+    func configureBackground(template: String, gridSpacing: CGFloat, lineSpacing: CGFloat, image: UIImage?) {
+        backgroundView.configure(template: template, gridSpacing: gridSpacing,
+                                 lineSpacing: lineSpacing, image: image)
     }
 
-    /// 立即提交尚未落历史的改动（切页/退出前调用）。
-    func flushPending() {
-        commitPending()
-    }
+    /// 应用笔配置 / 系统笔模式 / 套索模式。
+    func applyInteraction(pen: PenConfig, systemToolMode: Bool, lassoActive: Bool) {
+        canvas.isUserInteractionEnabled = !lassoActive
 
-    func clear() {
-        commitPending()
-        let current = canvas.drawing.dataRepresentation()
-        let empty = PKDrawing()
-        if current != empty.dataRepresentation() {
-            pushUndo(current)
-            redoStack.removeAll()
+        if systemToolMode != systemModeActive {
+            systemModeActive = systemToolMode
+            if systemToolMode {
+                Self.systemPicker.setVisible(true, forFirstResponder: canvas)
+                Self.systemPicker.addObserver(canvas)
+                canvas.becomeFirstResponder()
+                canvas.wantsFirstResponderOnWindow = true
+            } else {
+                canvas.wantsFirstResponderOnWindow = false
+                Self.systemPicker.removeObserver(canvas)
+                Self.systemPicker.setVisible(false, forFirstResponder: canvas)
+            }
         }
-        applyProgrammatic(empty)
-        publishHistory()
-        onDrawingChanged?(canvas.drawing)
-    }
 
-    func undo() {
-        commitPending()
-        guard let item = undoStack.popLast() else {
-            publishHistory()
-            return
+        currentPen = pen
+        if systemToolMode {
+            // 系统笔模式：全部系统画笔生效、单指可画（与经典笔手形互不影响）
+            canvas.drawingPolicy = .anyInput
+            handMode = false
+        } else {
+            canvas.tool = pen.makeTool()
+            canvas.drawingPolicy = (pen.kind == .hand) ? .pencilOnly : .anyInput
+            handMode = (pen.kind == .hand)
         }
-        redoStack.append(canvas.drawing.dataRepresentation())
-        if let drawing = try? PKDrawing(data: item) {
-            applyProgrammatic(drawing)
-            onDrawingChanged?(canvas.drawing)
-        }
-        publishHistory()
-    }
-
-    func redo() {
-        commitPending()
-        guard let item = redoStack.popLast() else {
-            publishHistory()
-            return
-        }
-        undoStack.append(canvas.drawing.dataRepresentation())
-        if let drawing = try? PKDrawing(data: item) {
-            applyProgrammatic(drawing)
-            onDrawingChanged?(canvas.drawing)
-        }
-        publishHistory()
+        handPanRecognizer.isEnabled = handMode && !lassoActive
     }
 
     /// 回到整页 fit 视图（居中）。
@@ -209,7 +202,30 @@ final class PageViewportView: UIView {
         zoom = fitScale
         contentCenter = CGPoint(x: bounds.midX, y: bounds.midY)
         didInitialFit = true
+        lastLayoutSize = bounds.size
+        lastReportedLevel = 0
         applyViewportTransform()
+    }
+
+    /// 视图销毁：保存最终笔迹（尊重固化切换标志）并断开桥的弱引用。
+    func teardown() {
+        if let bridge {
+            if bridge.discardCurrentCanvasSaveOnDismantle {
+                bridge.discardCurrentCanvasSaveOnDismantle = false
+            } else {
+                onPersist?(canvas.drawing)
+            }
+        } else {
+            onPersist?(canvas.drawing)
+        }
+        if systemModeActive {
+            // 与旧版 dismantle 一致：只移除观察者，不在销毁期强行改系统工具条可见性，
+            // 避免换页时新旧画布交替导致工具条被误隐藏。
+            canvas.wantsFirstResponderOnWindow = false
+            Self.systemPicker.removeObserver(canvas)
+            systemModeActive = false
+        }
+        bridge?.detachQuietly(canvas)
     }
 
     // MARK: - 视口几何
@@ -227,16 +243,15 @@ final class PageViewportView: UIView {
         guard sizeChanged else { return }
         let oldFit = fitScale
         let newFit = computeFit()
-        let userMultiple = oldFit > 0 ? zoom / oldFit : 1
+        let multiple = oldFit > 0 ? zoom / oldFit : 1
         fitScale = newFit
         lastLayoutSize = bounds.size
-        if userMultiple <= 1.02 {
+        if multiple <= 1.02 {
             zoom = newFit
-            contentCenter = CGPoint(x: bounds.midX, y: bounds.midY)
         } else {
-            zoom = clampedZoom(newFit * userMultiple)
-            contentCenter = CGPoint(x: bounds.midX, y: bounds.midY)
+            zoom = clampedZoom(newFit * multiple)
         }
+        contentCenter = CGPoint(x: bounds.midX, y: bounds.midY)
         applyViewportTransform()
     }
 
@@ -272,9 +287,15 @@ final class PageViewportView: UIView {
         contentCenter = clampedCenter(contentCenter)
         contentView.transform = CGAffineTransform(scaleX: zoom, y: zoom)
         contentView.center = contentCenter
-        if fitScale > 0 {
-            let pct = Int((zoom / fitScale * 100).rounded())
-            onZoomChanged?(pct)
+
+        guard fitScale > 0 else { return }
+        let origin = CGPoint(x: contentCenter.x - logicalSize.width * zoom / 2,
+                             y: contentCenter.y - logicalSize.height * zoom / 2)
+        onZoom?(zoom, origin)
+        let level = Int(max(1.0, min(6.0, zoom / fitScale)))
+        if level != lastReportedLevel {
+            lastReportedLevel = level
+            onZoomLevel?(level)
         }
     }
 
@@ -293,7 +314,6 @@ final class PageViewportView: UIView {
             g.scale = 1
 
             let half = CGPoint(x: logicalSize.width / 2, y: logicalSize.height / 2)
-            // 捏合中心下的页面点，缩放后保持不动
             let pagePoint = CGPoint(
                 x: half.x + (location.x - contentCenter.x) / oldZoom,
                 y: half.y + (location.y - contentCenter.y) / oldZoom
@@ -313,12 +333,49 @@ final class PageViewportView: UIView {
         switch g.state {
         case .began:
             cancelInProgressCanvasDrawing()
+            panTotal = .zero
         case .changed:
             let t = g.translation(in: self)
             g.setTranslation(.zero, in: self)
-            guard t != .zero else { return }
-            contentCenter = CGPoint(x: contentCenter.x + t.x, y: contentCenter.y + t.y)
-            applyViewportTransform()
+            panTotal.x += t.x
+            panTotal.y += t.y
+            if zoom > fitScale * 1.01 {
+                contentCenter = CGPoint(x: contentCenter.x + t.x, y: contentCenter.y + t.y)
+                applyViewportTransform()
+            }
+        case .ended, .cancelled:
+            if zoom <= fitScale * 1.01,
+               abs(panTotal.x) > 70,
+               abs(panTotal.x) > abs(panTotal.y) * 1.5 {
+                onPageSwipe?(panTotal.x < 0 ? 1 : -1)
+            }
+            panTotal = .zero
+        default:
+            break
+        }
+    }
+
+    /// 手形浏览（经典笔模式）：单指平移（放大时）/ 翻页（整页时）。
+    @objc private func handleHandPan(_ g: UIPanGestureRecognizer) {
+        switch g.state {
+        case .began:
+            panTotal = .zero
+        case .changed:
+            let t = g.translation(in: self)
+            g.setTranslation(.zero, in: self)
+            panTotal.x += t.x
+            panTotal.y += t.y
+            if zoom > fitScale * 1.01 {
+                contentCenter = CGPoint(x: contentCenter.x + t.x, y: contentCenter.y + t.y)
+                applyViewportTransform()
+            }
+        case .ended, .cancelled:
+            if zoom <= fitScale * 1.01,
+               abs(panTotal.x) > 70,
+               abs(panTotal.x) > abs(panTotal.y) * 1.5 {
+                onPageSwipe?(panTotal.x < 0 ? 1 : -1)
+            }
+            panTotal = .zero
         default:
             break
         }
@@ -333,67 +390,12 @@ final class PageViewportView: UIView {
         }
     }
 
-    /// 单指平移手势（双指才生效）。UIView 已声明该方法，需 override 覆盖。
     override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         if gestureRecognizer === panRecognizer {
             return gestureRecognizer.numberOfTouches >= 2
         }
-        return true
-    }
-
-    // MARK: - 撤销/重做内部
-
-    private func pushUndo(_ data: Data) {
-        undoStack.append(data)
-        if undoStack.count > Self.maxUndoEntries {
-            undoStack.removeFirst(undoStack.count - Self.maxUndoEntries)
-        }
-    }
-
-    private func scheduleCommit() {
-        commitWork?.cancel()
-        let item = DispatchWorkItem { [weak self] in
-            self?.commitPending()
-        }
-        commitWork = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: item)
-    }
-
-    private func commitPending() {
-        commitWork?.cancel()
-        commitWork = nil
-        let current = canvas.drawing.dataRepresentation()
-        guard current != committedData else { return }
-        pushUndo(committedData)
-        redoStack.removeAll()
-        committedData = current
-        publishHistory()
-    }
-
-    private func applyProgrammatic(_ drawing: PKDrawing) {
-        programmaticTarget = drawing.dataRepresentation()
-        programmaticPrevious = canvas.drawing.dataRepresentation()
-        canvas.drawing = drawing
-        committedData = canvas.drawing.dataRepresentation()
-    }
-
-    private func publishHistory() {
-        onHistoryChanged?(!undoStack.isEmpty, !redoStack.isEmpty)
-    }
-
-    private static func isEquivalent(_ drawing: PKDrawing, data: Data) -> Bool {
-        if drawing.dataRepresentation() == data { return true }
-        guard let other = try? PKDrawing(data: data) else { return false }
-        if other.strokes.count != drawing.strokes.count { return false }
-        for i in 0..<drawing.strokes.count {
-            let a = drawing.strokes[i]
-            let b = other.strokes[i]
-            let ba = a.renderBounds
-            let bb = b.renderBounds
-            if abs(ba.origin.x - bb.origin.x) > 2 { return false }
-            if abs(ba.origin.y - bb.origin.y) > 2 { return false }
-            if abs(ba.width - bb.width) > 2 { return false }
-            if abs(ba.height - bb.height) > 2 { return false }
+        if gestureRecognizer === handPanRecognizer {
+            return handMode
         }
         return true
     }
@@ -401,46 +403,22 @@ final class PageViewportView: UIView {
 
 // MARK: - PKCanvasViewDelegate
 
-extension PageViewportView: PKCanvasViewDelegate {
-    func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
-        let live = canvasView.drawing
-        let liveData = live.dataRepresentation()
-
-        // 程序化赋值的回声：不入历史
-        if let target = programmaticTarget {
-            if Self.isEquivalent(live, data: target) {
-                programmaticTarget = nil
-                programmaticPrevious = nil
-                committedData = liveData
-                onDrawingChanged?(live)
-                return
-            }
-            if let previous = programmaticPrevious,
-               Self.isEquivalent(live, data: previous) {
-                return // 画布尚未完成替换
-            }
-        }
-
-        if liveData == committedData { return }
-
-        // 用户书写 / 擦除：延迟合并为一步历史（笔画结束 0.35s 后提交）
-        scheduleCommit()
-        onDrawingChanged?(live)
-    }
-}
-
-// MARK: - 手势代理
-
 extension PageViewportView: UIGestureRecognizerDelegate {
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
-        // 自身两个手势互不阻塞；与 PencilKit 的绘制手势并存，保证双指捏合随时可用
-        // （双指手势真正开始时会主动取消进行中的绘制手势）。
-        if gestureRecognizer === pinchRecognizer || gestureRecognizer === panRecognizer {
-            return otherGestureRecognizer === pinchRecognizer ||
-                   otherGestureRecognizer === panRecognizer ||
+        let mine: [UIGestureRecognizer] = [pinchRecognizer, panRecognizer, handPanRecognizer]
+        if mine.contains(where: { $0 === gestureRecognizer }) {
+            return mine.contains(where: { $0 === otherGestureRecognizer }) ||
                    otherGestureRecognizer === canvas.drawingGestureRecognizer
         }
         return false
+    }
+}
+
+extension PageViewportView: PKCanvasViewDelegate {
+    func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
+        onPersist?(canvasView.drawing)
+        bridge?.handleDrawingChange()
+        onInkChanged?(pageID)
     }
 }

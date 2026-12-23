@@ -1,0 +1,31 @@
+import Foundation
+
+/// 版本号。
+/// 递增规则（用户约定）：
+/// - 小版本更新：+0.01  → 1.00 → 1.01
+/// - 大版本更新：+0.10  → 1.01 → 1.10
+/// - 重大更新：  +1.00  → 1.10 → 2.00
+enum AppVersion {
+    static let major = 2
+    static let minor = 0
+
+    static let number: String = String(format: "%d.%02d", major, minor)
+    static let display: String = "v" + number
+}
+
+struct AppRelease: Identifiable {
+    let version: String
+    let highlights: [String]
+    var id: String { version }
+}
+
+enum ReleaseHistory {
+    static let items: [AppRelease] = [
+        AppRelease(version: "2.00", highlights: [
+            "渲染层新架构（P3）：笔迹永远以页面点坐标原样保存（零改写、零衰减），整页通过等比 transform 呈现，跨设备笔迹相对粗细一致",
+            "完整补齐原版全部功能：书架（文件夹 / 排序 / 视图 / 搜索 / 回收站 / 备份与恢复 / 版本历史）与编辑器（导入 PDF·DOCX·TXT·EPUB·图片、文字标注、图片标注与裁剪、图案与手写签名、套索、固化、模板与版式、书签、导出 PDF 等）",
+            "撤销 / 重做复用已验证的撤销核心：历史存不可变字节、逐笔重建、三态回声判定与几何等价判定，逐笔撤销、重做可用、旧笔迹不复活",
+            "页面缩略栏与缩略图缓存恢复：缩略图由统一合成管线生成（纸张 / 底图 / 文字 / 图片 / 笔迹），书写后去抖重建"
+        ])
+    ]
+}
