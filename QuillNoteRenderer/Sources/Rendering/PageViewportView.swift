@@ -329,15 +329,18 @@ final class PageViewportView: UIView {
         if scaleChanged || originChanged {
             lastReportedScale = zoom
             lastReportedOrigin = origin
+            let reportScale = zoom
+            let reportOrigin = origin
             DispatchQueue.main.async { [weak self] in
-                self?.onZoom?(zoom, origin)
+                self?.onZoom?(reportScale, reportOrigin)
             }
         }
         let level = Int(max(1.0, min(6.0, zoom / fitScale)))
         if level != lastReportedLevel {
             lastReportedLevel = level
+            let reportLevel = level
             DispatchQueue.main.async { [weak self] in
-                self?.onZoomLevel?(level)
+                self?.onZoomLevel?(reportLevel)
             }
         }
     }
