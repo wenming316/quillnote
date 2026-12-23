@@ -82,22 +82,24 @@ final class InkStore {
     }
 
     /// 把坐标变换烘焙进控制点（transform 归 .identity），走与套索相同的稳定渲染路径。
-    /// 仅供旧数据一次性迁移与 loadForDisplay（identity 只兜最小线宽）使用；
-    /// 编辑器加载/保存走 toDevice/toLogical（线宽同比缩放、严格互逆）。
+    ///
+    /// v3.36 定稿——两方向**完全对称**，这是根治跨设备线宽问题的关键：
+    /// - 线宽（point.size）**永不随坐标变换缩放**，回到 v3.33 的稳妥行为。v3.34/v3.35
+    ///   让 size 随 s 缩放，而 onSave 会把缩放后的 size 原样写回逻辑坐标（缩略图数据源），
+    ///   于是每次打开-保存都把变细的 size 固化进磁盘 → 越用越淡直至看不见。
+    /// - 两方向都 clamp 到同一个 minVisiblePointSize：收敛、幂等、不再衰减；且下限
+    ///   写回逻辑坐标后，已被 v3.34/v3.35 压细的旧笔迹会自动抬回可见，缩略图随之恢复。
+    /// - 只改坐标（location），不改线宽语义；粗笔基数远大于下限，不受影响。
     private static func apply(_ t: CGAffineTransform, to drawing: PKDrawing) -> PKDrawing {
         guard !drawing.strokes.isEmpty else { return drawing }
         return LassoService.transform(drawing, indices: Set(0..<drawing.strokes.count),
                                       by: t, minPointSize: Self.minVisiblePointSize)
     }
 
-    /// 最小可见线宽（逻辑 point，仅供缩略图/导出/旧数据迁移兜底）。
-    /// 取 3pt：把被 v3.34/v3.35 压到 1pt 的旧笔迹抬回可见。
+    /// 最小可见线宽（逻辑 point）。取 3pt：接近 v3.33 正常手写笔迹的量级，
+    /// 恢复"难看但能看"的观感，同时把被 v3.34/v3.35 压到 1pt 的旧笔迹抬回可见。
+    /// 保存/加载对称生效，收敛幂等；用户接受"略粗但能看"，优先保证不消失。
     private static let minVisiblePointSize: CGFloat = 3.0
-
-    /// 最小可见线宽（设备 point，仅加载显示方向兜底）。
-    /// 保存方向不兜底、严格 ÷s 反变换 ⇒ 逻辑线宽收敛到 max(原值, 2/s)，
-    /// 单调有界、一次收敛后往返完全幂等，不会重演 v3.34/35 的逐次衰减。
-    private static let minDevicePointSize: CGFloat = 2.0
 
     /// 供缩略图 / 导出 / 固化读取：原始逻辑笔迹 + 兜最小可见线宽。
     /// 这三处直接用 `load(pageID:)`，不经 toDevice；v3.36 前被压细的旧笔迹在这里一并自愈，
@@ -119,10 +121,8 @@ final class InkStore {
         let s = dst.width / src.width
         let t = CGAffineTransform(a: s, b: 0, c: 0, d: s,
                                   tx: dst.minX - src.minX * s, ty: dst.minY - src.minY * s)
-        // v3.41：保存方向线宽严格 ÷s（与 toDevice 的 ×s 互逆），不兜底。
-        // 磁盘逻辑线宽设备无关；往返幂等，杜绝 v3.34/35 的「只缩一边」衰减。
-        return LassoService.transform(drawing, indices: Set(0..<drawing.strokes.count),
-                                      by: t, minPointSize: 0, pointSizeScale: 1 / s)
+        // v3.36：保存方向对称兜最小线宽，把已压细的旧笔迹抬回可见并写回（缩略图自愈）。
+        return apply(t, to: drawing)
     }
 
     /// 逻辑坐标 → 设备坐标：把「铺满逻辑画布」映射回「当前设备画布里的底图 fit 矩形」。
@@ -136,11 +136,8 @@ final class InkStore {
         let s = dst.width / src.width
         let t = CGAffineTransform(a: s, b: 0, c: 0, d: s,
                                   tx: dst.minX - src.minX * s, ty: dst.minY - src.minY * s)
-        // v3.41：加载方向线宽同比 ×s —— 同一笔迹在 iPad/iPhone 上「相对粗细」一致，
-        // 根治小屏上笔迹几何缩小而线宽不变导致的「越小的屏越粗」。
-        // 兜 2pt 设备最小线宽防细笔不可见；保存方向 ÷s 不兜底 ⇒ 收敛有界不衰减。
-        return LassoService.transform(drawing, indices: Set(0..<drawing.strokes.count),
-                                      by: t, minPointSize: minDevicePointSize, pointSizeScale: s)
+        // v3.36：加载方向同样只兜最小线宽、不缩放，与保存对称，往返收敛不衰减。
+        return apply(t, to: drawing)
     }
 
     // MARK: - schema 标记（区分旧设备坐标 / 新逻辑坐标）
