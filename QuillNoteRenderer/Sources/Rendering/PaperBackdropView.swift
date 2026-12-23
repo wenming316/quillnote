@@ -40,6 +40,17 @@ final class PageBackgroundView: UIView {
         fatalError("init(coder:) has not been implemented")
     }
 
+    private var lastDrawSize: CGSize = .zero
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        // bounds 尺寸变化后必须重绘（draw 依赖 bounds 计算纸型/底图铺法）。
+        if bounds.size != lastDrawSize {
+            lastDrawSize = bounds.size
+            setNeedsDisplay()
+        }
+    }
+
     /// 配置背景：只有参数真实变化才请求重绘。
     func configure(template: String, gridSpacing: CGFloat, lineSpacing: CGFloat, image: UIImage?) {
         var changed = false
@@ -55,18 +66,24 @@ final class PageBackgroundView: UIView {
         UIColor.white.setFill()
         cg.fill(bounds)
 
-        // 文档/图片页：只画底图（等比居中），不画纸型。
+        // 文档/图片页：只画底图，按「等比铺满（cover）」绘制。
+        // 页面逻辑尺寸本身就取底图真实比例，正常情况即精确铺满；
+        // 即便某处比例有细微出入，也保证整张纸面被底图完整覆盖，
+        // 绝不出现「只画一条、其余空白」的错位。
         if let image = backgroundImage {
             let iw = image.size.width
             let ih = image.size.height
             guard iw > 0.5, ih > 0.5, bounds.width > 0.5, bounds.height > 0.5 else { return }
-            let scale = min(bounds.width / iw, bounds.height / ih)
+            let scale = max(bounds.width / iw, bounds.height / ih)
             let w = iw * scale
             let h = ih * scale
             let target = CGRect(x: (bounds.width - w) / 2,
                                 y: (bounds.height - h) / 2,
                                 width: w, height: h)
+            cg.saveGState()
+            cg.clip(to: bounds)
             image.draw(in: target)
+            cg.restoreGState()
             return
         }
 

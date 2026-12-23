@@ -7,7 +7,7 @@ import Foundation
 /// - 重大更新：  +1.00  → 1.10 → 2.00
 enum AppVersion {
     static let major = 2
-    static let minor = 1
+    static let minor = 2
 
     static let number: String = String(format: "%d.%02d", major, minor)
     static let display: String = "v" + number
@@ -21,6 +21,11 @@ struct AppRelease: Identifiable {
 
 enum ReleaseHistory {
     static let items: [AppRelease] = [
+        AppRelease(version: "2.02", highlights: [
+            "修复大版面/超长表格文档只显示顶部一条、其余空白且无法书写：底图改为 CoreGraphics 按页面真实比例确定绘制（不再使用会被尺寸上限截断的 PDFKit thumbnail），并对超大底图做像素预算降采样",
+            "底图按等比铺满绘制，页面逻辑画布与底图比例统一取自同一处（含 PDF 页面旋转与 EXIF 方向），极端长宽比不再回退成 A4 纸张",
+            "页面/背景/画布几何每次布局自愈对齐到页面逻辑尺寸；翻页条并入底部布局，整页适配以真正可见的画布区域为基准"
+        ]),
         AppRelease(version: "2.01", highlights: [
             "修复画布界面锁死：视口几何回调改为异步去重，不再在布局周期内同步写 SwiftUI 状态",
             "修复文档底图/纸型不显示：页面背景改为 Core Graphics 直接绘制，纸型线宽按缩放补偿，屏幕上恒定可见",

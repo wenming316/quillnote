@@ -2,6 +2,7 @@ import Foundation
 import UIKit
 import PDFKit
 import WebKit
+import ImageIO
 
 /// 文档素材管理：导入 PDF/docx/txt 生成可批注文档页，插入图片页，渲染页面背景。
 /// 素材统一放在笔记本目录的 assets/ 子目录；批注仍按 page.id 独立存 .pencil（见 InkStore），
@@ -115,20 +116,39 @@ final class DocumentStore {
 
     // MARK: - 背景渲染（供显示与导出共用）
 
-    /// 渲染某页的背景图；空白页返回 nil（由 PaperBackground 负责）。
+    /// 底图位图安全上限：长边像素与总像素。
+    /// 超长表格页（真实宽高比可低至 0.1 甚至更小）若按 1400pt 宽直接换算，
+    /// 高度会到几万像素，PDFKit 的 thumbnail 会被内部上限截断/改变比例，
+    /// 结果只画出局部一条。这里统一换算到安全像素预算内，保证比例与实际页面完全一致。
+    static let maxBackgroundSide: CGFloat = 4096
+    static let maxBackgroundPixels: CGFloat = 12_000_000
+
+    /// 在保持宽高比的前提下，把期望宽度收敛到安全像素预算内。
+    static func cappedBackgroundSize(aspect: CGFloat, desiredWidth: CGFloat) -> CGSize {
+        let a: CGFloat = (aspect.isFinite && aspect > 0) ? aspect : (595.0 / 842.0)
+        let w0 = max(desiredWidth, 32)
+        let h0 = w0 / a
+        let sideScale = Self.maxBackgroundSide / max(w0, h0)
+        let pixelScale = sqrt(Self.maxBackgroundPixels / max(w0 * h0, 1))
+        let s = min(1, sideScale, pixelScale)
+        return CGSize(width: max(1, floor(w0 * s)), height: max(1, floor(h0 * s)))
+    }
+
+    /// 渲染某页的背景图；空白页返回 nil（由 PageBackgroundView 负责纸型）。
     func backgroundImage(for page: Page, targetWidth: CGFloat = 1400) -> UIImage? {
         switch page.kind {
         case .document:
-            guard let rel = page.sourceFile, let idx = page.sourcePage,
-                  let doc = PDFDocument(url: directory.appendingPathComponent(rel)),
-                  let pdfPage = doc.page(at: idx) else { return nil }
-            let box = pdfPage.bounds(for: .mediaBox)
-            let scale = targetWidth / max(box.width, 1)
-            let size = CGSize(width: targetWidth, height: max(1, box.height * scale))
-            return pdfPage.thumbnail(of: size, for: .mediaBox)
+            guard let rel = page.sourceFile, let idx = page.sourcePage else { return nil }
+            let url = directory.appendingPathComponent(rel)
+            guard let doc = PDFDocument(url: url), let pdfPage = doc.page(at: idx),
+                  let aspect = Self.pdfAspect(pdfPage) else { return nil }
+            let size = Self.cappedBackgroundSize(aspect: aspect, desiredWidth: targetWidth)
+            // 用 CoreGraphics 按确定比例自绘：不走 PDFKit.thumbnail（大页面会被内部尺寸上限截断）。
+            return Self.renderPDFPage(url: url, index: idx, size: size)
         case .image:
             guard let rel = page.sourceFile else { return nil }
-            return UIImage(contentsOfFile: directory.appendingPathComponent(rel).path)
+            let url = directory.appendingPathComponent(rel)
+            return Self.downsampledImage(url: url, maxPixel: Int(Self.maxBackgroundSide))
         case .blank:
             return nil
         }
@@ -136,29 +156,101 @@ final class DocumentStore {
 
     /// 该页文档/图片的实际宽高比（用于导出时保持比例）。
     func aspectRatio(for page: Page) -> CGFloat {
-        guard let img = backgroundImage(for: page, targetWidth: 600) else { return 595.0 / 842.0 }
-        return img.size.width / max(img.size.height, 1)
+        if let a = lightweightAspectRatio(for: page) { return a }
+        return 595.0 / 842.0
     }
 
-    /// 轻量宽高比：不渲染整页图片，直接从 PDF mediaBox / 图片尺寸读取，
-    /// 供跨设备笔迹坐标归一化使用（避免每次换页都做一次 1400px 渲染）。
+    /// 轻量宽高比：不渲染整页图片，直接从 PDF 页面盒（含旋转）/ 图片头信息读取。
     func lightweightAspectRatio(for page: Page) -> CGFloat? {
         switch page.kind {
         case .document:
             guard let rel = page.sourceFile, let idx = page.sourcePage,
                   let doc = PDFDocument(url: directory.appendingPathComponent(rel)),
                   let pdfPage = doc.page(at: idx) else { return nil }
-            let box = pdfPage.bounds(for: .mediaBox)
-            guard box.width > 0, box.height > 0 else { return nil }
-            return box.width / box.height
+            return Self.pdfAspect(pdfPage)
         case .image:
-            guard let rel = page.sourceFile,
-                  let img = UIImage(contentsOfFile: directory.appendingPathComponent(rel).path) else { return nil }
-            guard img.size.width > 0, img.size.height > 0 else { return nil }
-            return img.size.width / img.size.height
+            guard let rel = page.sourceFile else { return nil }
+            let url = directory.appendingPathComponent(rel)
+            guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+                  let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] else {
+                // 兜底：退化为读图片尺寸（会解码，仅异常路径）
+                guard let img = UIImage(contentsOfFile: url.path),
+                      img.size.width > 0, img.size.height > 0 else { return nil }
+                return img.size.width / img.size.height
+            }
+            let w = (props[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue ?? 0
+            let h = (props[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue ?? 0
+            guard w > 0, h > 0 else { return nil }
+            let orient = (props[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
+            // EXIF 方向 5...8 为 90°/270° 旋转，显示时宽高互换（与 UIImage 解码结果一致）
+            let swap = orient >= 5 && orient <= 8
+            let a = swap ? CGFloat(h / w) : CGFloat(w / h)
+            return (a.isFinite && a > 0) ? a : nil
         case .blank:
             return nil
         }
+    }
+
+    // MARK: - 底图绘制细节
+
+    /// PDF 页在显示方向的宽高比（考虑页面自身 /Rotate）。
+    private static func pdfAspect(_ page: PDFPage) -> CGFloat? {
+        let box = page.bounds(for: .mediaBox)
+        guard box.width > 0, box.height > 0 else { return nil }
+        let rot = ((page.rotation % 360) + 360) % 360
+        let swapped = (rot == 90 || rot == 270)
+        let a = swapped ? box.height / box.width : box.width / box.height
+        return (a.isFinite && a > 0) ? a : nil
+    }
+
+    /// 用 CoreGraphics 把 PDF 指定页按「显示方向」等比绘制到指定像素尺寸的位图上。
+    private static func renderPDFPage(url: URL, index: Int, size: CGSize) -> UIImage? {
+        guard let cgDoc = CGPDFDocument(url as CFURL),
+              let cgPage = cgDoc.page(at: index + 1) else { return nil }
+        let rect = CGRect(origin: .zero, size: size)
+        let fmt = UIGraphicsImageRendererFormat()
+        fmt.scale = 1
+        fmt.opaque = true
+        let renderer = UIGraphicsImageRenderer(size: size, format: fmt)
+        return renderer.image { ctx in
+            let cg = ctx.cgContext
+            cg.setFillColor(UIColor.white.cgColor)
+            cg.fill(rect)
+            cg.saveGState()
+            // UIKit 上下文 y 轴向下：先翻成 PDF 的 y 轴向上坐标系，
+            // 再用 getDrawingTransform 处理页面旋转并等比铺满 rect。
+            cg.translateBy(x: 0, y: size.height)
+            cg.scaleBy(x: 1, y: -1)
+            let t = cgPage.getDrawingTransform(.mediaBox, rect: rect, rotate: 0,
+                                               preserveAspectRatio: true)
+            cg.concatenate(t)
+            cg.drawPDFPage(cgPage)
+            cg.restoreGState()
+        }
+    }
+
+    /// 图片页底图：超大图按长边降采样（保留方向），避免整图解码占用巨量内存。
+    private static func downsampledImage(url: URL, maxPixel: Int) -> UIImage? {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else {
+            return UIImage(contentsOfFile: url.path)
+        }
+        let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]
+        let pw = (props?[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue ?? 0
+        let ph = (props?[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue ?? 0
+        let longest = max(pw, ph)
+        if longest <= Double(maxPixel * 2), let img = UIImage(contentsOfFile: url.path) {
+            return img
+        }
+        let opts: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixel,
+            kCGImageSourceShouldCacheImmediately: true
+        ]
+        if let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) {
+            return UIImage(cgImage: cg)
+        }
+        return UIImage(contentsOfFile: url.path)
     }
 
     // MARK: - 文件操作

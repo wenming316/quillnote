@@ -70,6 +70,8 @@ struct EditorView: View {
     @State private var pageBackgroundImage: UIImage?
     @State private var bgLoadedPageKey: String = ""
     @State private var bgRequestKey: String = ""
+    /// 已加载底图对应的渲染像素宽度（用于跳过同尺寸的重复渲染）。
+    @State private var bgLoadedPixelWidth: CGFloat = 0
 
     // 文字层
     @State private var textMode = false
@@ -614,18 +616,16 @@ struct EditorView: View {
                         onRedo: { self.bridge.redo() },
                         onClear: { self.bridge.clear() }
                     )
+                    // 翻页条并入 VStack（不再用 safeAreaInset 叠加）：
+                    // 这样 GeometryReader 得到的高度就是「真正可见的画布区域」，
+                    // 整页 fit 以可见区为基准，页面不会沉到工具栏下面。
+                    // 系统画笔模式：PKToolPicker 是底部系统浮层，隐藏翻页条避免重叠。
+                    self.pageNavigationBar(pageCount: nb.pages.count)
                 }
             }
         }
         .safeAreaInset(edge: .top) {
             self.topToolStrip()
-        }
-        .safeAreaInset(edge: .bottom) {
-            // 系统画笔模式：PKToolPicker 是底部系统浮层，隐藏翻页条避免两条工具栏重叠。
-            // 翻页仍可由左侧缩略栏、顶部"页面"按钮或双指滑动完成。
-            if !self.systemInkMode {
-                self.pageNavigationBar(pageCount: nb.pages.count)
-            }
         }
         .sheet(isPresented: self.$showBookmarkJump) {
             if let nb = self.notebook {
@@ -648,9 +648,11 @@ struct EditorView: View {
     }
 
     /// 记录文档/图片页的宽高比（每页只解析一次），供逻辑画布尺寸稳定计算。
+    /// 范围与 InkStore.logicalCanvasSize 保持一致（允许超长表格页等极端比例）。
     private func rememberAspect(for page: Page) {
         guard page.kind != .blank, self.pageAspects[page.id] == nil else { return }
-        if let a = self.documentStore.lightweightAspectRatio(for: page), a > 0.05, a < 20 {
+        if let a = self.documentStore.lightweightAspectRatio(for: page),
+           a.isFinite, a > 0.02, a < 50 {
             self.pageAspects[page.id] = a
         }
     }
@@ -666,13 +668,23 @@ struct EditorView: View {
         }
         let store = self.documentStore
         let level = max(1, min(6, self.bgLevel))
-        let width: CGFloat = page.kind == .document ? CGFloat(level) * 1400 : 1400
+        var width: CGFloat = page.kind == .document ? CGFloat(level) * 1400 : 1400
+        // 超长页面：按安全像素上限换算实际渲染宽度（与 DocumentStore 内部同一规则），
+        // 各缩放档位若得到同一张图就不必重复渲染；也避免向 PDFKit 申请几万像素高的位图。
+        if page.kind == .document, let a = store.lightweightAspectRatio(for: page) {
+            width = DocumentStore.cappedBackgroundSize(aspect: a, desiredWidth: width).width
+        }
+        if pageKey == self.bgLoadedPageKey, self.pageBackgroundImage != nil,
+           abs(self.bgLoadedPixelWidth - width) < 1 {
+            return
+        }
         DispatchQueue.global(qos: .userInitiated).async {
             let img = store.backgroundImage(for: page, targetWidth: width)
             DispatchQueue.main.async {
                 guard self.bgRequestKey == key else { return }
                 self.pageBackgroundImage = img
                 self.bgLoadedPageKey = pageKey
+                self.bgLoadedPixelWidth = width
             }
         }
     }

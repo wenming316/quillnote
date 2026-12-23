@@ -25,8 +25,10 @@ final class InkStore {
     /// 逻辑画布尺寸：比例取底图比例（文档/图片页），长边锁 logicalLongSide；
     /// 空白页（aspect=nil）用 A4 比例兜底。
     static func logicalCanvasSize(backgroundAspect: CGFloat?) -> CGSize {
-        let a = (backgroundAspect != nil && backgroundAspect! > 0.05 && backgroundAspect! < 20)
-            ? backgroundAspect! : (595.0 / 842.0)
+        // 允许超长表格页等极端比例（真实宽高比可低至 0.02 以下）：
+        // 页面逻辑尺寸必须与底图真实比例一致，否则纸面与底图比例不符会只显示局部。
+        let raw = backgroundAspect ?? (595.0 / 842.0)
+        let a = (raw.isFinite && raw > 0.02 && raw < 50) ? raw : (595.0 / 842.0)
         if a >= 1 {
             return CGSize(width: logicalLongSide, height: logicalLongSide / a)
         }

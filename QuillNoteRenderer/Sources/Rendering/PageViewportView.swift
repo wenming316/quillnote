@@ -117,6 +117,8 @@ final class PageViewportView: UIView {
 
         contentView.bounds = CGRect(origin: .zero, size: logicalSize)
         contentView.center = CGPoint(x: logicalSize.width / 2, y: logicalSize.height / 2)
+        // 裁掉页面以外的任何溢出内容（背景/画布都必须严格等于页面逻辑尺寸）
+        contentView.clipsToBounds = true
         addSubview(contentView)
 
         backgroundView.frame = contentView.bounds
@@ -259,6 +261,23 @@ final class PageViewportView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        // 自愈：不信任任何历史状态，每次布局都把页面、背景、画布的几何对齐到
+        // 「页面逻辑尺寸」。只要有一处 frame 偏离（换页/旋转/尺寸变化/异步回调），
+        // 就会出现「只有一条区域能写、其余空白」的错位。这里统一纠正，杜绝该类问题。
+        let pageBounds = CGRect(origin: .zero, size: logicalSize)
+        if contentView.bounds.size != pageBounds.size || contentView.bounds.origin != .zero {
+            contentView.bounds = pageBounds
+        }
+        if backgroundView.frame != pageBounds { backgroundView.frame = pageBounds }
+        if canvas.frame != pageBounds { canvas.frame = pageBounds }
+        if canvas.contentSize != pageBounds.size { canvas.contentSize = pageBounds.size }
+        // PKCanvasView 是 UIScrollView：任何来源留下的 contentOffset 都会让笔迹层
+        // 相对底图整体平移（表现为「只有一条区域能写、其余空白」）。非手势期间强制归零。
+        if !canvas.isDragging, !canvas.isTracking, !canvas.isDecelerating,
+           canvas.contentOffset != .zero {
+            canvas.contentOffset = .zero
+        }
+
         guard bounds.width > 1, bounds.height > 1 else { return }
         let sizeChanged = abs(bounds.width - lastLayoutSize.width) > 0.5 ||
                           abs(bounds.height - lastLayoutSize.height) > 0.5
