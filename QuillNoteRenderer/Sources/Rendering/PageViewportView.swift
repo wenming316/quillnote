@@ -333,6 +333,14 @@ final class PageViewportView: UIView {
         }
     }
 
+    /// 单指平移手势（双指才生效）。UIView 已声明该方法，需 override 覆盖。
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        if gestureRecognizer === panRecognizer {
+            return gestureRecognizer.numberOfTouches >= 2
+        }
+        return true
+    }
+
     // MARK: - 撤销/重做内部
 
     private func pushUndo(_ data: Data) {
@@ -434,12 +442,5 @@ extension PageViewportView: UIGestureRecognizerDelegate {
                    otherGestureRecognizer === canvas.drawingGestureRecognizer
         }
         return false
-    }
-
-    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        if gestureRecognizer === panRecognizer {
-            return gestureRecognizer.numberOfTouches >= 2
-        }
-        return true
     }
 }
