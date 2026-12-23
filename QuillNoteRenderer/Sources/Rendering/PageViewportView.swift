@@ -71,6 +71,8 @@ final class PageViewportView: UIView {
     private var didInitialFit = false
     private var lastLayoutSize: CGSize = .zero
     private var lastReportedLevel = 0
+    private var lastReportedScale: CGFloat = -1
+    private var lastReportedOrigin: CGPoint = CGPoint(x: -99999, y: -99999)
 
     // MARK: - 交互状态
 
@@ -98,6 +100,16 @@ final class PageViewportView: UIView {
         fatalError("init(coder:) has not been implemented")
     }
 
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window != nil else { return }
+        if systemModeActive {
+            Self.systemPicker.setVisible(true, forFirstResponder: canvas)
+            if canvas.window != nil { canvas.becomeFirstResponder() }
+        }
+        setNeedsLayout()
+    }
+
     private func setup() {
         clipsToBounds = true
         backgroundColor = UIColor.secondarySystemBackground
@@ -116,7 +128,10 @@ final class PageViewportView: UIView {
         canvas.backgroundColor = .clear
         canvas.isOpaque = false
         canvas.clipsToBounds = true
-        canvas.isScrollEnabled = false
+        // 保留 UIScrollView 的正常滚动路径（系统 PKToolPicker / 内部手势都依赖它）：
+        // contentSize == frame、min == max == 1，所以实际既不滚动也不缩放。
+        canvas.isScrollEnabled = true
+        canvas.bounces = false
         canvas.alwaysBounceVertical = false
         canvas.alwaysBounceHorizontal = false
         canvas.bouncesZoom = false
@@ -126,6 +141,12 @@ final class PageViewportView: UIView {
         canvas.contentSize = logicalSize
         canvas.showsVerticalScrollIndicator = false
         canvas.showsHorizontalScrollIndicator = false
+        // 禁止 UIScrollView 自己的滚动/缩放：整页缩放由 contentView.transform 承担，
+        // 若画布再滚动，笔迹层会与下层背景/底图错位。
+        canvas.panGestureRecognizer.isEnabled = false
+        canvas.pinchGestureRecognizer?.isEnabled = false
+        canvas.delaysContentTouches = false
+        canvas.canCancelContentTouches = false
         canvas.drawingPolicy = .anyInput
         canvas.delegate = self
         contentView.addSubview(canvas)
@@ -173,8 +194,12 @@ final class PageViewportView: UIView {
             if systemToolMode {
                 Self.systemPicker.setVisible(true, forFirstResponder: canvas)
                 Self.systemPicker.addObserver(canvas)
-                canvas.becomeFirstResponder()
                 canvas.wantsFirstResponderOnWindow = true
+                if canvas.window != nil { canvas.becomeFirstResponder() }
+                // 系统工具条尚未回写工具时，先给一个有效默认笔，避免 canvas.tool 为空导致无法落笔。
+                if canvas.tool == nil {
+                    canvas.tool = PKInkingTool(.pen, color: .label, width: 4)
+                }
             } else {
                 canvas.wantsFirstResponderOnWindow = false
                 Self.systemPicker.removeObserver(canvas)
@@ -204,6 +229,8 @@ final class PageViewportView: UIView {
         didInitialFit = true
         lastLayoutSize = bounds.size
         lastReportedLevel = 0
+        lastReportedScale = -1
+        lastReportedOrigin = CGPoint(x: -99999, y: -99999)
         applyViewportTransform()
     }
 
@@ -287,15 +314,31 @@ final class PageViewportView: UIView {
         contentCenter = clampedCenter(contentCenter)
         contentView.transform = CGAffineTransform(scaleX: zoom, y: zoom)
         contentView.center = contentCenter
+        // 纸型线宽按缩放补偿，保证屏幕上始终约 1pt 可见。
+        backgroundView.renderScale = zoom
 
         guard fitScale > 0 else { return }
         let origin = CGPoint(x: contentCenter.x - logicalSize.width * zoom / 2,
                              y: contentCenter.y - logicalSize.height * zoom / 2)
-        onZoom?(zoom, origin)
+        // 回调必须去重 + 异步：applyViewportTransform 在 layoutSubviews 中被调用，
+        // 同步写 SwiftUI @State 会在布局周期内修改状态，轻则修改被丢弃（叠加层错位），
+        // 重则触发 AttributeGraph 反复失效，整个画布界面锁死无法书写。
+        let scaleChanged = abs(zoom - lastReportedScale) > 0.0005
+        let originChanged = abs(origin.x - lastReportedOrigin.x) > 0.25 ||
+                            abs(origin.y - lastReportedOrigin.y) > 0.25
+        if scaleChanged || originChanged {
+            lastReportedScale = zoom
+            lastReportedOrigin = origin
+            DispatchQueue.main.async { [weak self] in
+                self?.onZoom?(zoom, origin)
+            }
+        }
         let level = Int(max(1.0, min(6.0, zoom / fitScale)))
         if level != lastReportedLevel {
             lastReportedLevel = level
-            onZoomLevel?(level)
+            DispatchQueue.main.async { [weak self] in
+                self?.onZoomLevel?(level)
+            }
         }
     }
 
@@ -416,6 +459,13 @@ extension PageViewportView: UIGestureRecognizerDelegate {
 }
 
 extension PageViewportView: PKCanvasViewDelegate {
+    /// 接管 PKCanvasView 的 UIScrollViewDelegate 后必须提供缩放视图，
+    /// 否则 PencilKit 内部绘制层拿不到 zoom view，笔迹渲染与输入都会异常。
+    /// 本架构 zoomScale 恒为 1（整页缩放由 contentView.transform 承担），返回内部绘制视图即与旧版一致。
+    func viewForZooming(in scrollView: UIScrollView) -> UIView? {
+        scrollView.subviews.first
+    }
+
     func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
         onPersist?(canvasView.drawing)
         bridge?.handleDrawingChange()

@@ -1,22 +1,29 @@
 import UIKit
 
-/// 页面背景视图（页面点坐标系，随 contentView 等比缩放）：
-/// - 空白页：按正文纸型绘制（空白/横线/方格/点阵/五线谱/日程），参数与导出 PDF 一致；
-/// - 文档/图片页：显示 DocumentStore 渲染的底图（按缩放档位可提升分辨率）。
-/// 纸型线条用 CAShapeLayer 矢量路径绘制，任意放大保持清晰。
+/// 页面背景视图（页面点坐标系，随 contentView 整体等比缩放）。
+///
+/// 用 Core Graphics `draw(_:)` 直接绘制，不依赖子视图布局时序与 CAShapeLayer 帧同步：
+/// - 空白页：按正文纸型绘制（空白/横线/方格/点阵/五线谱/日程），几何与导出 PDF 完全一致；
+/// - 文档/图片页：绘制 DocumentStore 渲染的底图（等比居中铺满）。
+/// 纸型线宽按当前「页面点→屏幕点」缩放比例补偿，保证屏幕上始终约 1pt 可见
+/// （不随整页缩小变成 0.3px 淡线，也不随放大变成粗线）。
 final class PageBackgroundView: UIView {
-    private let imageView = UIImageView()
-    private let strokeLayer = CAShapeLayer()
-    private let fillLayer = CAShapeLayer()
-    private let marginLine = CAShapeLayer()
-
-    var template: String = "lined"
-    var gridSpacing: CGFloat = 40
-    var lineSpacing: CGFloat = 44
+    var template: String = "lined" {
+        didSet { if template != oldValue { setNeedsDisplay() } }
+    }
+    var gridSpacing: CGFloat = 40 {
+        didSet { if gridSpacing != oldValue { setNeedsDisplay() } }
+    }
+    var lineSpacing: CGFloat = 44 {
+        didSet { if lineSpacing != oldValue { setNeedsDisplay() } }
+    }
     var backgroundImage: UIImage? {
+        didSet { setNeedsDisplay() }
+    }
+    /// 页面点 → 屏幕点 的当前缩放系数（由 PageViewportView 在视口变换时同步）。
+    var renderScale: CGFloat = 1 {
         didSet {
-            imageView.image = backgroundImage
-            rebuild()
+            if abs(renderScale - oldValue) > 0.02 { setNeedsDisplay() }
         }
     }
 
@@ -24,142 +31,133 @@ final class PageBackgroundView: UIView {
         super.init(frame: frame)
         backgroundColor = .white
         isOpaque = true
-        imageView.contentMode = .scaleAspectFit
-        imageView.backgroundColor = .clear
-        addSubview(imageView)
-        strokeLayer.fillColor = UIColor.clear.cgColor
-        fillLayer.fillColor = UIColor.clear.cgColor
-        marginLine.fillColor = UIColor.clear.cgColor
-        layer.addSublayer(fillLayer)
-        layer.addSublayer(strokeLayer)
-        layer.addSublayer(marginLine)
+        contentMode = .redraw
+        isUserInteractionEnabled = false
+        clipsToBounds = true
     }
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
 
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        imageView.frame = bounds
-        if strokeLayer.frame != bounds {
-            rebuild()
-        }
-    }
-
+    /// 配置背景：只有参数真实变化才请求重绘。
     func configure(template: String, gridSpacing: CGFloat, lineSpacing: CGFloat, image: UIImage?) {
-        let changed = self.template != template ||
-                      self.gridSpacing != gridSpacing ||
-                      self.lineSpacing != lineSpacing ||
-                      self.backgroundImage !== image
-        guard changed else { return }
-        self.template = template
-        self.gridSpacing = gridSpacing
-        self.lineSpacing = lineSpacing
-        self.backgroundImage = image
+        var changed = false
+        if self.template != template { self.template = template; changed = true }
+        if self.gridSpacing != gridSpacing { self.gridSpacing = gridSpacing; changed = true }
+        if self.lineSpacing != lineSpacing { self.lineSpacing = lineSpacing; changed = true }
+        if self.backgroundImage !== image { self.backgroundImage = image; changed = true }
+        if changed { setNeedsDisplay() }
     }
 
-    private func rebuild() {
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        defer { CATransaction.commit() }
+    override func draw(_ rect: CGRect) {
+        guard let cg = UIGraphicsGetCurrentContext() else { return }
+        UIColor.white.setFill()
+        cg.fill(bounds)
 
-        strokeLayer.frame = bounds
-        fillLayer.frame = bounds
-        marginLine.frame = bounds
-        guard bounds.width > 1, bounds.height > 1 else {
-            strokeLayer.path = nil
-            fillLayer.path = nil
-            marginLine.path = nil
-            return
-        }
-        // 文档/图片页：仅显示底图，不画纸型
-        guard backgroundImage == nil else {
-            strokeLayer.path = nil
-            fillLayer.path = nil
-            marginLine.path = nil
+        // 文档/图片页：只画底图（等比居中），不画纸型。
+        if let image = backgroundImage {
+            let iw = image.size.width
+            let ih = image.size.height
+            guard iw > 0.5, ih > 0.5, bounds.width > 0.5, bounds.height > 0.5 else { return }
+            let scale = min(bounds.width / iw, bounds.height / ih)
+            let w = iw * scale
+            let h = ih * scale
+            let target = CGRect(x: (bounds.width - w) / 2,
+                                y: (bounds.height - h) / 2,
+                                width: w, height: h)
+            image.draw(in: target)
             return
         }
 
-        let w = bounds.width
-        let h = bounds.height
+        // 屏幕视觉 1pt 对应的页面点数：纸型线宽按此放大，抵消整页缩放。
+        let z = max(renderScale, 0.05)
+        let unit = 1.0 / z
+        let lw = max(1.0 * unit, 0.5)
         let lineColor = UIColor.blue.withAlphaComponent(0.22)
         let gridColor = UIColor.gray.withAlphaComponent(0.28)
+        let marginColor = UIColor.red.withAlphaComponent(0.22)
+        let w = bounds.width
+        let h = bounds.height
         let grid = max(16, gridSpacing)
         let line = max(20, lineSpacing)
 
-        let stroke = UIBezierPath()
-        let margin = UIBezierPath()
-        var usesFill = false
-        var strokeColor = gridColor
-        var strokeWidth: CGFloat = 1
+        cg.saveGState()
+        cg.setLineCap(.butt)
 
         switch template {
         case "lined":
-            strokeColor = lineColor
-            strokeWidth = 1
+            cg.setStrokeColor(lineColor.cgColor)
+            cg.setLineWidth(lw)
             var y: CGFloat = line
             while y < h {
-                stroke.move(to: CGPoint(x: 0, y: y)); stroke.addLine(to: CGPoint(x: w, y: y)); y += line
+                cg.move(to: CGPoint(x: 0, y: y)); cg.addLine(to: CGPoint(x: w, y: y))
+                y += line
             }
-            margin.move(to: CGPoint(x: 48, y: 0)); margin.addLine(to: CGPoint(x: 48, y: h))
+            cg.strokePath()
+            cg.setStrokeColor(marginColor.cgColor)
+            cg.move(to: CGPoint(x: 48, y: 0)); cg.addLine(to: CGPoint(x: 48, y: h))
+            cg.strokePath()
+
         case "grid":
-            strokeColor = gridColor
-            strokeWidth = 0.8
+            cg.setStrokeColor(gridColor.cgColor)
+            cg.setLineWidth(max(0.8 * unit, 0.5))
             var x: CGFloat = 0
-            while x <= w { stroke.move(to: CGPoint(x: x, y: 0)); stroke.addLine(to: CGPoint(x: x, y: h)); x += grid }
+            while x <= w {
+                cg.move(to: CGPoint(x: x, y: 0)); cg.addLine(to: CGPoint(x: x, y: h))
+                x += grid
+            }
             var y: CGFloat = 0
-            while y <= h { stroke.move(to: CGPoint(x: 0, y: y)); stroke.addLine(to: CGPoint(x: w, y: y)); y += grid }
+            while y <= h {
+                cg.move(to: CGPoint(x: 0, y: y)); cg.addLine(to: CGPoint(x: w, y: y))
+                y += grid
+            }
+            cg.strokePath()
+
         case "dots":
-            usesFill = true
+            cg.setFillColor(gridColor.cgColor)
+            let r = max(1.0 * unit, 0.6)
             var y: CGFloat = grid * 0.2
             while y < h {
                 var x: CGFloat = grid * 0.2
                 while x < w {
-                    stroke.append(UIBezierPath(ovalIn: CGRect(x: x, y: y, width: 2.4, height: 2.4)))
+                    cg.fillEllipse(in: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2))
                     x += grid
                 }
                 y += grid
             }
+
         case "music":
-            strokeColor = lineColor
-            strokeWidth = 1
             let gap = max(6, line / 4)
+            cg.setStrokeColor(lineColor.cgColor)
+            cg.setLineWidth(lw)
             var top: CGFloat = gap * 2
             while top + gap * 4 < h {
                 for i in 0..<5 {
                     let y = top + gap * CGFloat(i)
-                    stroke.move(to: CGPoint(x: 0, y: y)); stroke.addLine(to: CGPoint(x: w, y: y))
+                    cg.move(to: CGPoint(x: 0, y: y)); cg.addLine(to: CGPoint(x: w, y: y))
                 }
                 top += gap * 10
             }
+            cg.strokePath()
+
         case "agenda":
-            strokeColor = lineColor
-            strokeWidth = 1
             let row = max(36, lineSpacing)
+            cg.setStrokeColor(lineColor.cgColor)
+            cg.setLineWidth(lw)
             var y: CGFloat = row * 0.4
             while y < h {
-                stroke.move(to: CGPoint(x: 0, y: y)); stroke.addLine(to: CGPoint(x: w, y: y)); y += row
+                cg.move(to: CGPoint(x: 0, y: y)); cg.addLine(to: CGPoint(x: w, y: y))
+                y += row
             }
-            margin.move(to: CGPoint(x: 72, y: 0)); margin.addLine(to: CGPoint(x: 72, y: h))
+            cg.strokePath()
+            cg.setStrokeColor(marginColor.cgColor)
+            cg.move(to: CGPoint(x: 72, y: 0)); cg.addLine(to: CGPoint(x: 72, y: h))
+            cg.strokePath()
+
         default:
             break
         }
-
-        if usesFill {
-            fillLayer.path = stroke.cgPath
-            fillLayer.fillColor = gridColor.cgColor
-            strokeLayer.path = nil
-        } else {
-            strokeLayer.path = stroke.cgPath
-            strokeLayer.strokeColor = strokeColor.cgColor
-            strokeLayer.lineWidth = strokeWidth
-            strokeLayer.fillColor = UIColor.clear.cgColor
-            fillLayer.path = nil
-        }
-
-        marginLine.path = margin.isEmpty ? nil : margin.cgPath
-        marginLine.strokeColor = UIColor.red.withAlphaComponent(0.25).cgColor
-        marginLine.lineWidth = 1
+        cg.restoreGState()
     }
 }

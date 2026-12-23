@@ -7,7 +7,7 @@ import Foundation
 /// - 重大更新：  +1.00  → 1.10 → 2.00
 enum AppVersion {
     static let major = 2
-    static let minor = 0
+    static let minor = 1
 
     static let number: String = String(format: "%d.%02d", major, minor)
     static let display: String = "v" + number
@@ -21,6 +21,12 @@ struct AppRelease: Identifiable {
 
 enum ReleaseHistory {
     static let items: [AppRelease] = [
+        AppRelease(version: "2.01", highlights: [
+            "修复画布界面锁死：视口几何回调改为异步去重，不再在布局周期内同步写 SwiftUI 状态",
+            "修复文档底图/纸型不显示：页面背景改为 Core Graphics 直接绘制，纸型线宽按缩放补偿，屏幕上恒定可见",
+            "修复书写失效：画布保留系统滚动内部路径（禁用自身滚动/缩放），补齐缩放代理，系统笔模式提供有效默认工具",
+            "缓存页面宽高比（不再每次刷新解析整本 PDF），书架长按菜单新增「导出 PDF」（位于「重命名」上方）"
+        ]),
         AppRelease(version: "2.00", highlights: [
             "渲染层新架构（P3）：笔迹永远以页面点坐标原样保存（零改写、零衰减），整页通过等比 transform 呈现，跨设备笔迹相对粗细一致",
             "完整补齐原版全部功能：书架（文件夹 / 排序 / 视图 / 搜索 / 回收站 / 备份与恢复 / 版本历史）与编辑器（导入 PDF·DOCX·TXT·EPUB·图片、文字标注、图片标注与裁剪、图案与手写签名、套索、固化、模板与版式、书签、导出 PDF 等）",

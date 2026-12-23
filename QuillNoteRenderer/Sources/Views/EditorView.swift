@@ -65,6 +65,8 @@ struct EditorView: View {
     @State private var pageZoomOrigin: CGPoint = .zero
     // 文档底图：按缩放档位异步加载；bgLoadedPageKey 保证只显示当前页的图（不串页）。
     @State private var bgLevel: Int = 1
+    // 页面宽高比缓存：文档页比例来自 PDF mediaBox，不能在每次 body 求值时重复同步解析整本 PDF。
+    @State private var pageAspects: [UUID: CGFloat] = [:]
     @State private var pageBackgroundImage: UIImage?
     @State private var bgLoadedPageKey: String = ""
     @State private var bgRequestKey: String = ""
@@ -433,7 +435,11 @@ struct EditorView: View {
         let paper = PaperSize(rawValue: nb.paperSize) ?? .a4
         let paperAspect: CGFloat = paper.pointSize.width / max(paper.pointSize.height, 1)
         let isBlankPage = page.kind == .blank
-        let bgAspect: CGFloat? = isBlankPage ? paperAspect : docs.lightweightAspectRatio(for: page)
+        // 文档/图片页比例优先取缓存；缓存未命中才解析一次（随后 onAppear 写入缓存）。
+        let cachedAspect: CGFloat? = self.pageAspects[page.id]
+        let bgAspect: CGFloat? = isBlankPage
+            ? paperAspect
+            : (cachedAspect ?? docs.lightweightAspectRatio(for: page))
         let logicalSize = InkStore.logicalCanvasSize(backgroundAspect: bgAspect)
         let bgPageKey = "\(page.id.uuidString)|\(page.sourceFile ?? "")"
         let bgKey = "\(bgPageKey)|\(self.bgLevel)"
@@ -496,9 +502,15 @@ struct EditorView: View {
                                 cache.invalidate(pageID: pid)
                             },
                             // 视口几何变化：只写局部 binding 快照，不捕获 self。
+                            // 视口侧已做去重与异步派发；这里再比较一次，避免无意义的 SwiftUI 刷新。
                             onZoom: { scale, origin in
-                                zoomScale.wrappedValue = scale
-                                zoomOrigin.wrappedValue = origin
+                                if abs(zoomScale.wrappedValue - scale) > 0.0005 {
+                                    zoomScale.wrappedValue = scale
+                                }
+                                if abs(zoomOrigin.wrappedValue.x - origin.x) > 0.25 ||
+                                   abs(zoomOrigin.wrappedValue.y - origin.y) > 0.25 {
+                                    zoomOrigin.wrappedValue = origin
+                                }
                             },
                             onZoomLevel: { level in
                                 // 缩放档位由视口层在布局期回调：异步写回，避免在布局过程中改 SwiftUI 状态。
@@ -545,6 +557,8 @@ struct EditorView: View {
                         .frame(width: logicalSize.width, height: logicalSize.height)
                         .scaleEffect(self.pageZoomScale, anchor: .topLeading)
                         .offset(x: self.pageZoomOrigin.x, y: self.pageZoomOrigin.y)
+                        // 非图片整理模式整层不参与命中，绝不拦截画布书写。
+                        .allowsHitTesting(self.imageMode && !self.lassoActive && !self.textMode)
 
                         // 文字层：归一化坐标锚定整页逻辑画布（与导出/缩略图同源）。
                         if self.textMode && !self.lassoActive {
@@ -622,12 +636,22 @@ struct EditorView: View {
             VersionHistoryView()
         }
         .onAppear {
+            self.rememberAspect(for: page)
             self.requestBackground(key: bgKey, pageKey: bgPageKey,
                                    page: page, isBlank: isBlankPage)
         }
         .onChange(of: bgKey) { _ in
+            self.rememberAspect(for: page)
             self.requestBackground(key: bgKey, pageKey: bgPageKey,
                                    page: page, isBlank: isBlankPage)
+        }
+    }
+
+    /// 记录文档/图片页的宽高比（每页只解析一次），供逻辑画布尺寸稳定计算。
+    private func rememberAspect(for page: Page) {
+        guard page.kind != .blank, self.pageAspects[page.id] == nil else { return }
+        if let a = self.documentStore.lightweightAspectRatio(for: page), a > 0.05, a < 20 {
+            self.pageAspects[page.id] = a
         }
     }
 
