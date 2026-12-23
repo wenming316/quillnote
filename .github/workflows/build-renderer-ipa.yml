@@ -5,9 +5,6 @@ on:
   workflow_dispatch:
   push:
     branches: [p3-canvas-renderer]
-    paths:
-      - 'QuillNoteRenderer/**'
-      - '.github/workflows/build-renderer-ipa.yml'
 
 permissions:
   contents: read
