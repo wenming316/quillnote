@@ -15,6 +15,12 @@ struct RendererEditorView: View {
     @StateObject private var host = CanvasHost()
     @StateObject private var saver: InkSaver
 
+    @State private var showPages = false
+    @State private var showRenameAlert = false
+    @State private var renameText = ""
+    @State private var exportResult: ExportResult?
+    @State private var showExportError = false
+
     init(documentID: UUID) {
         self.documentID = documentID
         let directory = RendererStore.documentDirectory(for: documentID)
@@ -60,10 +66,28 @@ struct RendererEditorView: View {
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
         .onAppear { loadCurrentPage() }
-        .onChange(of: pageIndex) { _ in loadCurrentPage() }
+        .onChange(of: currentPage?.id) { _ in loadCurrentPage() }
         .onDisappear {
             host.flush()
             saver.flush()
+        }
+        .sheet(isPresented: $showPages) {
+            RendererPagePanel(documentID: documentID, pageIndex: $pageIndex, store: saver.store)
+        }
+        .sheet(item: $exportResult) { result in
+            ExportDoneSheet(result: result)
+        }
+        .alert("重命名笔记", isPresented: $showRenameAlert) {
+            TextField("笔记名称", text: $renameText)
+            Button("取消", role: .cancel) {}
+            Button("保存") {
+                library.rename(documentID, to: renameText)
+            }
+        }
+        .alert("导出失败", isPresented: $showExportError) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text("无法写入 PDF 文件，请重试。")
         }
     }
 
@@ -82,21 +106,17 @@ struct RendererEditorView: View {
                 Text(document?.title ?? "笔记")
                     .font(.headline)
                     .lineLimit(1)
-                Menu {
-                    if let doc = document {
-                        ForEach(Array(doc.pages.indices), id: \.self) { idx in
-                            Button("第 \(idx + 1) 页 · \(doc.pages[idx].paper.title)") {
-                                pageIndex = idx
-                            }
-                        }
-                    }
+                Button {
+                    host.flush()
+                    saver.flush()
+                    showPages = true
                 } label: {
                     HStack(spacing: 3) {
                         Text("第 \(safeIndex + 1)/\(document?.pages.count ?? 0) 页 · 缩放 \(host.zoomPercent)%")
                             .font(.caption2)
                             .foregroundColor(.secondary)
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 8, weight: .semibold))
+                        Image(systemName: "square.grid.2x2")
+                            .font(.system(size: 9, weight: .semibold))
                             .foregroundColor(.secondary)
                     }
                 }
@@ -116,6 +136,23 @@ struct RendererEditorView: View {
 
             Button { host.fit() } label: {
                 Image(systemName: "arrow.up.left.and.arrow.down.right")
+            }
+
+            Menu {
+                Button {
+                    exportPDF()
+                } label: {
+                    Label("导出 PDF", systemImage: "doc.richtext")
+                }
+                Button {
+                    renameText = document?.title ?? ""
+                    showRenameAlert = true
+                } label: {
+                    Label("重命名笔记", systemImage: "pencil")
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .font(.system(size: 17, weight: .regular))
             }
         }
         .padding(.horizontal, 12)
@@ -247,5 +284,22 @@ struct RendererEditorView: View {
         doc.pages[idx].paper = kind
         doc.modifiedAt = Date()
         library.update(doc)
+    }
+
+    // MARK: - 导出
+
+    private func exportPDF() {
+        guard let doc = document else { return }
+        host.flush()
+        saver.flush()
+        if let result = RendererExport.exportPDF(
+            document: doc,
+            store: saver.store,
+            logicalSize: RendererGeometry.logicalSize
+        ) {
+            exportResult = result
+        } else {
+            showExportError = true
+        }
     }
 }

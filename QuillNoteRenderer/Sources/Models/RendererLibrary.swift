@@ -65,9 +65,53 @@ final class RendererLibrary: ObservableObject {
         persist()
     }
 
+    func rename(_ documentID: UUID, to newTitle: String) {
+        let trimmed = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let index = documents.firstIndex(where: { $0.id == documentID }) else { return }
+        documents[index].title = trimmed
+        documents[index].modifiedAt = Date()
+        persist()
+    }
+
     func delete(_ document: RendererDocument) {
         documents.removeAll { $0.id == document.id }
         try? fm.removeItem(at: RendererStore.documentDirectory(for: document.id))
         persist()
+    }
+}
+
+/// 书架模糊搜索：忽略大小写 / 变音 / 全半角；
+/// 「包含」优先于「按字序散落的子序列匹配」，同级按修改时间新→旧。
+enum RendererSearch {
+    static func filter(_ docs: [RendererDocument], query: String) -> [RendererDocument] {
+        let sorted = docs.sorted { $0.modifiedAt > $1.modifiedAt }
+        let q = normalize(query.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard !q.isEmpty else { return sorted }
+
+        var containsHits: [RendererDocument] = []
+        var subsequenceHits: [RendererDocument] = []
+        for doc in sorted {
+            let title = normalize(doc.title)
+            if title.contains(q) {
+                containsHits.append(doc)
+            } else if isSubsequence(q, of: title) {
+                subsequenceHits.append(doc)
+            }
+        }
+        return containsHits + subsequenceHits
+    }
+
+    private static func normalize(_ s: String) -> String {
+        s.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: .current)
+    }
+
+    private static func isSubsequence(_ needle: String, of haystack: String) -> Bool {
+        var it = haystack.startIndex
+        for ch in needle {
+            guard let idx = haystack[it...].firstIndex(of: ch) else { return false }
+            it = haystack.index(after: idx)
+        }
+        return true
     }
 }

@@ -19,6 +19,8 @@
 		B100000A00000000000000A /* RendererEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B200000A00000000000000A /* RendererEditorView.swift */; };
 		B100000B00000000000000B /* RendererLibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B200000B00000000000000B /* RendererLibraryView.swift */; };
 		B100000E00000000000000E /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B200000E00000000000000E /* Assets.xcassets */; };
+		B100000C00000000000000C /* RendererPagePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B200000C00000000000000C /* RendererPagePanel.swift */; };
+		B100000D00000000000000D /* RendererExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = B200000D00000000000000D /* RendererExport.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -36,6 +38,8 @@
 		B200000E00000000000000E /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		B200001000000000000010 /* QuillNoteRenderer.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = QuillNoteRenderer.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B400001000000000000010 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B200000C00000000000000C /* RendererPagePanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RendererPagePanel.swift; sourceTree = "<group>"; };
+		B200000D00000000000000D /* RendererExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RendererExport.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -104,6 +108,7 @@
 			isa = PBXGroup;
 			children = (
 				B2000006000000000000006 /* RendererInkStore.swift */,
+				B200000D00000000000000D /* RendererExport.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -113,6 +118,7 @@
 			children = (
 				B200000A00000000000000A /* RendererEditorView.swift */,
 				B200000B00000000000000B /* RendererLibraryView.swift */,
+				B200000C00000000000000C /* RendererPagePanel.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -220,6 +226,8 @@
 				B1000009000000000000009 /* PageCanvasView.swift in Sources */,
 				B100000A00000000000000A /* RendererEditorView.swift in Sources */,
 				B100000B00000000000000B /* RendererLibraryView.swift in Sources */,
+				B100000C00000000000000C /* RendererPagePanel.swift in Sources */,
+				B100000D00000000000000D /* RendererExport.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -287,7 +295,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 1.1;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -308,7 +316,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 1.1;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
