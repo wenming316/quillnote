@@ -9,7 +9,7 @@ enum AppVersion {
     /// 主版本。
     static let major = 3
     /// 次版本（百分位，00–99）。
-    static let minor = 41
+    static let minor = 42
 
     /// 完整版本号，如 "1.00"。
     static let number: String = String(format: "%d.%02d", major, minor)
@@ -28,10 +28,13 @@ struct AppRelease: Identifiable {
 /// 每条只列该版本新增的主要功能与关键变化。
 enum ReleaseHistory {
     static let items: [AppRelease] = [
+        AppRelease(version: "3.42", highlights: [
+            "撤销 v3.41 的画布线宽缩放：真机显示严重失真，画布读写逻辑整体回退到 build181 已验证原样（设备坐标↔逻辑坐标对称归一化、线宽不缩放）",
+            "保留书架笔记名称模糊搜索：忽略大小写、支持按字序匹配，跨全部文件夹查找，点击结果直接打开笔记"
+        ]),
         AppRelease(version: "3.41", highlights: [
-            "书架新增笔记名称模糊搜索：忽略大小写、支持按字序散落匹配，跨全部文件夹查找，点击结果直接打开笔记",
-            "跨设备笔迹粗细一致：线宽随坐标同比缩放（加载×s、保存÷s 严格互逆），同一页面在 iPad 与 iPhone 上相对粗细一致",
-            "细笔迹兜底最小可见线宽仅在显示方向生效，收敛有界，不重演旧版逐次变淡问题；画布铺满与缩放机制保持 v3.40 稳定行为"
+            "书架新增笔记名称模糊搜索（保留至 v3.42）：忽略大小写、跨文件夹查找，点击结果直接打开",
+            "（已回退）尝试让线宽随坐标同比缩放：真机实测失真，v3.42 已整体恢复 build181 原样"
         ]),
         AppRelease(version: "3.40", highlights: [
             "修复画布可用范围受限：画布恢复铺满整块可用区、缩放基准回到 1x，捏合缩放与各页落笔恢复正常",
