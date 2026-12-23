@@ -3,6 +3,11 @@ name: Build QuillNoteRenderer Unsigned IPA
 # 新工程「自绘视口渲染层」的未签名 IPA 构建（独立 app / 独立 bundle id，可与旧版并存安装）。
 on:
   workflow_dispatch:
+  push:
+    branches: [p3-canvas-renderer]
+    paths:
+      - 'QuillNoteRenderer/**'
+      - '.github/workflows/build-renderer-ipa.yml'
 
 permissions:
   contents: read
