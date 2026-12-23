@@ -656,6 +656,9 @@ private struct NotebookCard: View {
     let mode: Int
     var onRename: (() -> Void)? = nil
     @EnvironmentObject var library: LibraryStore
+    @State private var exportURL: URL?
+    @State private var exportError: String?
+    @State private var isExporting = false
 
     private var coverHeight: CGFloat { mode == 0 ? 180 : (mode == 2 ? 84 : 130) }
 
@@ -680,10 +683,66 @@ private struct NotebookCard: View {
             }
         }
         .contextMenu { cardMenu }
+        .sheet(isPresented: Binding(
+            get: { self.exportURL != nil },
+            set: { if !$0 { self.exportURL = nil } }
+        )) {
+            if let url = self.exportURL {
+                ActivityView(items: [url]) { self.exportURL = nil }
+            }
+        }
+        .alert(String(localized: "导出 PDF"), isPresented: Binding(
+            get: { self.exportError != nil },
+            set: { if !$0 { self.exportError = nil } }
+        )) {
+            Button(String(localized: "好"), role: .cancel) {}
+        } message: {
+            Text(self.exportError ?? "")
+        }
+    }
+
+    /// 从书架直接导出整本 PDF（与编辑器内「导出 PDF」同一合成管线）。
+    private func exportPDF() {
+        guard !self.isExporting else { return }
+        let nb = self.note
+        guard !nb.pages.isEmpty else {
+            self.exportError = String(localized: "笔记本没有可导出的页面")
+            return
+        }
+        self.isExporting = true
+        let dir = self.library.directory(for: nb.id)
+        let ink = InkStore(directory: dir)
+        let docs = DocumentStore(directory: dir)
+        let texts = TextStore(directory: dir)
+        let imgs = ImageAnnotationStore(directory: dir)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result: Result<URL, Error>
+            do {
+                result = .success(try NotebookExporter.export(
+                    notebook: nb, inkStore: ink, documentStore: docs,
+                    textStore: texts, imageStore: imgs))
+            } catch {
+                result = .failure(error)
+            }
+            DispatchQueue.main.async {
+                self.isExporting = false
+                switch result {
+                case .success(let url):
+                    self.exportURL = url
+                case .failure(let err):
+                    self.exportError = (err as? LocalizedError)?.errorDescription
+                        ?? String(localized: "导出失败")
+                }
+            }
+        }
     }
 
     @ViewBuilder
     private var cardMenu: some View {
+        Button { self.exportPDF() } label: {
+            Label(String(localized: "导出 PDF"), systemImage: "square.and.arrow.up")
+        }
+        .disabled(self.isExporting)
         if let onRename {
             Button { onRename() } label: {
                 Label(String(localized: "重命名"), systemImage: "pencil")
@@ -710,6 +769,9 @@ private struct NotebookRow: View {
     let note: Notebook
     var onRename: (() -> Void)? = nil
     @EnvironmentObject var library: LibraryStore
+    @State private var exportURL: URL?
+    @State private var exportError: String?
+    @State private var isExporting = false
 
     var body: some View {
         HStack(spacing: 12) {
@@ -729,10 +791,66 @@ private struct NotebookRow: View {
             }
         }
         .contextMenu { rowMenu }
+        .sheet(isPresented: Binding(
+            get: { self.exportURL != nil },
+            set: { if !$0 { self.exportURL = nil } }
+        )) {
+            if let url = self.exportURL {
+                ActivityView(items: [url]) { self.exportURL = nil }
+            }
+        }
+        .alert(String(localized: "导出 PDF"), isPresented: Binding(
+            get: { self.exportError != nil },
+            set: { if !$0 { self.exportError = nil } }
+        )) {
+            Button(String(localized: "好"), role: .cancel) {}
+        } message: {
+            Text(self.exportError ?? "")
+        }
+    }
+
+    /// 从书架直接导出整本 PDF（与编辑器内「导出 PDF」同一合成管线）。
+    private func exportPDF() {
+        guard !self.isExporting else { return }
+        let nb = self.note
+        guard !nb.pages.isEmpty else {
+            self.exportError = String(localized: "笔记本没有可导出的页面")
+            return
+        }
+        self.isExporting = true
+        let dir = self.library.directory(for: nb.id)
+        let ink = InkStore(directory: dir)
+        let docs = DocumentStore(directory: dir)
+        let texts = TextStore(directory: dir)
+        let imgs = ImageAnnotationStore(directory: dir)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result: Result<URL, Error>
+            do {
+                result = .success(try NotebookExporter.export(
+                    notebook: nb, inkStore: ink, documentStore: docs,
+                    textStore: texts, imageStore: imgs))
+            } catch {
+                result = .failure(error)
+            }
+            DispatchQueue.main.async {
+                self.isExporting = false
+                switch result {
+                case .success(let url):
+                    self.exportURL = url
+                case .failure(let err):
+                    self.exportError = (err as? LocalizedError)?.errorDescription
+                        ?? String(localized: "导出失败")
+                }
+            }
+        }
     }
 
     @ViewBuilder
     private var rowMenu: some View {
+        Button { self.exportPDF() } label: {
+            Label(String(localized: "导出 PDF"), systemImage: "square.and.arrow.up")
+        }
+        .disabled(self.isExporting)
         if let onRename {
             Button { onRename() } label: {
                 Label(String(localized: "重命名"), systemImage: "pencil")
