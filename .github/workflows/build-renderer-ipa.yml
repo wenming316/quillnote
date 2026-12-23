@@ -1,0 +1,96 @@
+name: Build QuillNoteRenderer Unsigned IPA
+
+# 新工程「自绘视口渲染层」的未签名 IPA 构建（独立 app / 独立 bundle id，可与旧版并存安装）。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Unsigned IPA (macOS runner)
+    runs-on: macos-15
+    timeout-minutes: 90
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          set -o pipefail
+          X="/Applications/Xcode_16.4.app"
+          if [ -d "$X" ]; then
+            sudo xcode-select -s "$X/Contents/Developer"
+            echo "Using $X"
+          else
+            echo "::warning::Xcode 16.4 not found; falling back to highest available."
+            Y=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -1 || true)
+            [ -n "$Y" ] && sudo xcode-select -s "$Y/Contents/Developer"
+          fi
+          xcodebuild -version
+          sudo xcodebuild -license accept || true
+
+      - name: Archive (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild archive \
+            -project QuillNoteRenderer/QuillNoteRenderer.xcodeproj \
+            -scheme QuillNoteRenderer \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/QuillNoteRenderer.xcarchive" \
+            IPHONEOS_DEPLOYMENT_TARGET=16.6 \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES=YES \
+            LD_RUNPATH_SEARCH_PATHS='$(inherited) @executable_path/Frameworks @loader_path/Frameworks' \
+            > "$RUNNER_TEMP/archive.log" 2>&1 || \
+            { echo "===== archive.log tail ====="; tail -n 300 "$RUNNER_TEMP/archive.log"; exit 1; }
+          echo "===== archive.log tail (success) ====="
+          tail -n 20 "$RUNNER_TEMP/archive.log"
+
+      - name: Package unsigned IPA
+        id: package
+        env:
+          VERSION: "1.0"
+          BUILD: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/QuillNoteRenderer.xcarchive/Products/Applications/QuillNoteRenderer.app"
+          if [ ! -d "$APP" ]; then
+            echo "::error::Archived app not found at $APP"
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/payload/Payload"
+          cp -R "$APP" "$RUNNER_TEMP/payload/Payload/QuillNoteRenderer.app"
+
+          FINAL="$RUNNER_TEMP/payload/Payload/QuillNoteRenderer.app"
+          echo "===== 部署目标 ====="
+          python3 -c "import plistlib; p=plistlib.load(open('$FINAL/Info.plist','rb')); print(p.get('CFBundleShortVersionString'), p.get('MinimumOSVersion'), p.get('CFBundleIdentifier'))" || true
+
+          IPA_NAME="QuillNoteRenderer-${VERSION}-build${BUILD}-ios16.6-unsigned.ipa"
+          ( cd "$RUNNER_TEMP/payload" && ditto -c -k --sequesterRsrc --keepParent Payload "$RUNNER_TEMP/$IPA_NAME" )
+          shasum -a 256 "$RUNNER_TEMP/$IPA_NAME" | tee "$RUNNER_TEMP/$IPA_NAME.sha256"
+          echo "ipa_path=$RUNNER_TEMP/$IPA_NAME" >> "$GITHUB_OUTPUT"
+          echo "ipa_name=$IPA_NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Upload unsigned IPA (artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: QuillNoteRenderer-unsigned-IPA-ios16.6
+          path: |
+            ${{ steps.package.outputs.ipa_path }}
+            ${{ steps.package.outputs.ipa_path }}.sha256
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Upload archive log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: archive-log-renderer
+          path: ${{ runner.temp }}/archive.log
+          if-no-files-found: ignore
