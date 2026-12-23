@@ -9,7 +9,7 @@ enum AppVersion {
     /// 主版本。
     static let major = 3
     /// 次版本（百分位，00–99）。
-    static let minor = 36
+    static let minor = 41
 
     /// 完整版本号，如 "1.00"。
     static let number: String = String(format: "%d.%02d", major, minor)
@@ -28,6 +28,15 @@ struct AppRelease: Identifiable {
 /// 每条只列该版本新增的主要功能与关键变化。
 enum ReleaseHistory {
     static let items: [AppRelease] = [
+        AppRelease(version: "3.41", highlights: [
+            "书架新增笔记名称模糊搜索：忽略大小写、支持按字序散落匹配，跨全部文件夹查找，点击结果直接打开笔记",
+            "跨设备笔迹粗细一致：线宽随坐标同比缩放（加载×s、保存÷s 严格互逆），同一页面在 iPad 与 iPhone 上相对粗细一致",
+            "细笔迹兜底最小可见线宽仅在显示方向生效，收敛有界，不重演旧版逐次变淡问题；画布铺满与缩放机制保持 v3.40 稳定行为"
+        ]),
+        AppRelease(version: "3.40", highlights: [
+            "修复画布可用范围受限：画布恢复铺满整块可用区、缩放基准回到 1x，捏合缩放与各页落笔恢复正常",
+            "画布渲染机制回退至 v3.36 已验证稳定实现，磁盘仍统一存逻辑坐标，跨设备与导出对齐保持原有稳定行为"
+        ]),
         AppRelease(version: "3.36", highlights: [
             "回退跨设备线宽缩放：笔迹粗细恢复到此前稳定的显示效果，不再随设备反复变淡",
             "修复细笔迹越用越看不见：保存与加载对称兜底最小可见线宽，不再逐次衰减",

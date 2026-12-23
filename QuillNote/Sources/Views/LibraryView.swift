@@ -18,6 +18,23 @@ private func sortedNotes(_ input: [Notebook], sortMode: Int) -> [Notebook] {
     }
 }
 
+/// 模糊匹配（v3.41 书架搜索）：忽略大小写与变音符号；
+/// 优先「包含」命中，其次「子序列」命中（输入的字按顺序散落在标题中，如「学习记」命中「学习笔记」）。
+private func fuzzyMatch(_ query: String, in text: String) -> Bool {
+    let q = query.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+    let t = text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+    guard !q.isEmpty else { return false }
+    if t.contains(q) { return true }
+    // 子序列匹配：查询串每个字符按顺序出现在标题中即可。
+    var idx = t.startIndex
+    for ch in q {
+        guard let found = t[idx...].firstIndex(of: ch) else { return false }
+        idx = t.index(after: found)
+    }
+    return true
+}
+
 /// 书架：窗口内混排显示文件夹与笔记本，支持点击文件夹进入、视图模式、排序、新建、导入、删除。
 struct LibraryView: View {
     @EnvironmentObject var library: LibraryStore
@@ -41,6 +58,31 @@ struct LibraryView: View {
     @State private var renamingNote: UUID?
     @State private var noteRenameText = ""
 
+    /// 书架搜索词（v3.41）：非空时以搜索结果列表替换书架内容，跨全部文件夹匹配。
+    @State private var searchText = ""
+
+    private var trimmedQuery: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// 搜索结果：全部未删除笔记（含文件夹内）按模糊匹配过滤；
+    /// 「包含」命中排在「子序列」命中之前，同级按修改时间新→旧。
+    private var searchResults: [Notebook] {
+        let q = trimmedQuery
+        guard !q.isEmpty else { return [] }
+        let folded = q.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+        return library.activeNotebooks
+            .filter { fuzzyMatch(q, in: $0.title) }
+            .sorted { a, b in
+                let aContains = a.title.folding(options: [.diacriticInsensitive, .caseInsensitive],
+                                                locale: .current).contains(folded)
+                let bContains = b.title.folding(options: [.diacriticInsensitive, .caseInsensitive],
+                                                locale: .current).contains(folded)
+                if aContains != bContains { return aContains }
+                return a.modifiedAt > b.modifiedAt
+            }
+    }
+
     /// 根目录只显示未归档的笔记，已归档笔记进入对应文件夹查看。
     private var rootNotes: [Notebook] {
         let base = library.activeNotebooks.filter { ($0.folder ?? "").isEmpty }
@@ -49,18 +91,27 @@ struct LibraryView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            LibraryCollection(
-                folders: library.folders,
-                notes: rootNotes,
-                viewMode: viewMode,
-                sortMode: sortMode,
-                showFolders: true,
-                onOpenFolder: { name in path.append(FolderRoute(name: name)) },
-                onRenameFolder: { name in renamingFolder = name; renameText = name },
-                onDeleteFolder: { name in library.deleteFolder(name) },
-                onRenameNotebook: { note in renamingNote = note.id; noteRenameText = note.title },
-                onNewNotebook: { showingNewSheet = true }
-            )
+            Group {
+                if trimmedQuery.isEmpty {
+                    LibraryCollection(
+                        folders: library.folders,
+                        notes: rootNotes,
+                        viewMode: viewMode,
+                        sortMode: sortMode,
+                        showFolders: true,
+                        onOpenFolder: { name in path.append(FolderRoute(name: name)) },
+                        onRenameFolder: { name in renamingFolder = name; renameText = name },
+                        onDeleteFolder: { name in library.deleteFolder(name) },
+                        onRenameNotebook: { note in renamingNote = note.id; noteRenameText = note.title },
+                        onNewNotebook: { showingNewSheet = true }
+                    )
+                } else {
+                    searchResultsList
+                }
+            }
+            .searchable(text: $searchText,
+                        placement: .navigationBarDrawer(displayMode: .always),
+                        prompt: String(localized: "搜索笔记名称"))
             .navigationDestination(for: FolderRoute.self) { route in
                 FolderNotesView(name: route.name, viewMode: viewMode, sortMode: sortMode)
             }
@@ -145,6 +196,39 @@ struct LibraryView: View {
         }
         .onOpenURL { url in
             self.handleIncomingURL(url)
+        }
+    }
+
+    /// 搜索结果列表：点击任意结果直接打开该笔记（复用 UUID 导航目的地）。
+    @ViewBuilder
+    private var searchResultsList: some View {
+        if searchResults.isEmpty {
+            VStack(spacing: 12) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 44))
+                    .foregroundStyle(.secondary)
+                Text(String(format: String(localized: "没有找到与「%@」匹配的笔记"), trimmedQuery))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding()
+        } else {
+            List {
+                Section {
+                    ForEach(searchResults) { note in
+                        NavigationLink(value: note.id) {
+                            NotebookRow(note: note, onRename: {
+                                renamingNote = note.id; noteRenameText = note.title
+                            })
+                        }
+                    }
+                } header: {
+                    Text(String(format: String(localized: "%d 个结果"), searchResults.count))
+                }
+            }
+            .listStyle(.insetGrouped)
         }
     }
 
